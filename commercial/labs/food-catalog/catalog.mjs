@@ -11,20 +11,22 @@ const readable=(v,max=1000)=>typeof v==='string'&&v.trim().length>0&&v.length<=m
 const digest=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
 const requireThat=(ok,message)=>{if(!ok)throw new Error(message);};
 const amountOk=(x,unit)=>finite(x)&&x>=0&&x<=(unit==='G'?100:unit==='KCAL'?1000:unit==='MG'?100000:100000000);
+// Only spelling aliases of the same mass unit; no numeric conversion.
+const canonicalUnit=v=>typeof v==='string'&&['ug','µg','μg'].includes(v.toLowerCase())?'UG':typeof v==='string'?v.toUpperCase():null;
 const foodKey=id=>'usda:foundation:2026-04:'+id;
 function normalizeNutrient(n){
  requireThat(record(n)&&record(n.nutrient)&&posId(n.nutrient.id),'Invalid nutrient row');
  const {id,name,unitName}=n.nutrient;
  if(!Object.hasOwn(COMPONENTS,id))return null;
  const [component,unit]=COMPONENTS[id];
- requireThat(readable(name)&&typeof unitName==='string'&&unitName.toUpperCase()===unit,'Unexpected nutrient unit or name: '+id);
+ requireThat(readable(name)&&canonicalUnit(unitName)===unit,'Unexpected nutrient unit or name: '+id);
  const value=n.amount===undefined||n.amount===null?null:n.amount;
  requireThat(value===null||amountOk(value,unit),'Invalid nutrient amount: '+id);
  const loq=n.loq===undefined||n.loq===null?null:n.loq;
  requireThat(loq===null||(finite(loq)&&loq>=0),'Invalid nutrient quantification limit');
  const derivation=record(n.foodNutrientDerivation)?n.foodNutrientDerivation:null;
  // Below/at LOQ is not reported as exact zero; preserve the supplied amount and limit.
- return {id,component,name,unit,reportedAmount:value,loq,derivationCode:readable(derivation?.code,80)?derivation.code:null,sourceRowId:posId(n.id)?n.id:null};
+ return {id,component,name,unit,sourceUnit:unitName,reportedAmount:value,loq,derivationCode:readable(derivation?.code,80)?derivation.code:null,sourceRowId:posId(n.id)?n.id:null};
 }
 function normalizedPortion(p){
  if(!record(p)||!posId(p.id)||!finite(p.amount)||p.amount<=0||!finite(p.gramWeight)||p.gramWeight<=0||p.gramWeight>100000)return null;

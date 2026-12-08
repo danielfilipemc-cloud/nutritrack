@@ -22,3 +22,13 @@ test('import quarantines invalid units, does not accept duplicate food ids or ot
 test('impossible composition flagged rather than normalized; no unsupported portions',()=>{
  const raw=fixture();raw.foodNutrients=[row(1003,'G',80),row(1004,'G',80),row(1005,'G',80)];raw.foodPortions.push({...raw.foodPortions[0]});const f=normalizeFoundationFood(raw,sha);assert.ok(f.reviewFlags.includes('nominal-macro-mass'));assert.equal(f.portions.length,0);assert.equal(f.omittedPortionCount,2);assert.throws(()=>estimateEdiblePortion(f,100));
 });
+
+test('microgram spelling aliases preserve original unit and amount, no cross-unit conversion',()=>{
+ for(const unit of ['UG','ug','µg','μg']){
+  const raw=fixture();raw.foodNutrients.push(row(1177,unit,23.5));
+  const f=normalizeFoundationFood(raw,sha);assert.equal(f.nutrients[1177].value,23.5);assert.equal(f.nutrients[1177].rows[0].unit,'UG');assert.equal(f.nutrients[1177].rows[0].sourceUnit,unit);
+ }
+ for(const unit of ['MG','IU','G']){const raw=fixture();raw.foodNutrients.push(row(1177,unit,23.5));assert.throws(()=>normalizeFoundationFood(raw,sha));}
+});
+
+test('null and malformed source records remain quarantined, never treated as foods',()=>{const r=importFoundation({FoundationFoods:[null,fixture(),{fdcId:555,dataType:'Foundation',description:'Synthetic',foodNutrients:null}]},sha);assert.equal(r.acceptedCount,1);assert.equal(r.quarantinedCount,2);assert.equal(r.quarantine[0].fdcId,null);assert.equal(r.quarantine[1].fdcId,555);});
