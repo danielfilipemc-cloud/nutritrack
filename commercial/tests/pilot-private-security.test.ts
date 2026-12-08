@@ -4,6 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {personalFixture} from './nutrition-personal-fixture';
 import {privateDailySessionActivation} from '../scripts/private-daily-session-activation';
 import {securitySelect,securitySql,assessSecurity} from '../scripts/pilot-private-security';
+import {definitionSelect,definitionSql,assessDefinitions} from '../scripts/pilot-private-definitions';
 test('private pilot catalog checks actual RLS, direct column grants, wrappers and unexpected RPC signatures',async()=>{
  const f=await personalFixture(),plan=await privateDailySessionActivation();try{
   await f.db.exec('reset role');
@@ -17,6 +18,18 @@ test('private pilot catalog checks actual RLS, direct column grants, wrappers an
   assert.match(securitySql,/^begin transaction read only;/);assert.match(securitySql,/rollback;\n$/);
   assert.deepEqual(await inspect(),{status:'CATALOG_CHECKS_MATCH_NOT_RELEASE_APPROVAL',failures:[]});
   assert.equal(assessSecurity({}).status,'STOP_INVALID_SECURITY_INVENTORY');
+  async function definitions(){await f.db.exec('begin transaction read only;set local search_path=pg_catalog');try{return (await f.db.query<{inventory:unknown}>(definitionSelect)).rows[0].inventory;}finally{await f.db.exec('rollback');}}
+  const baseline=await definitions();assert.match(definitionSql,/^begin transaction read only;/);assert.equal(assessDefinitions(baseline,await definitions()).status,'DEFINITIONS_MATCH_NOT_RELEASE_APPROVAL');
+  assert.equal(assessDefinitions(baseline,{}).status,'STOP_INVALID_DEFINITION_INVENTORY');
+  // Alter only a policy predicate, not its existence or grants. The earlier narrow check still passes.
+  const policy=(await f.db.query<{name:string}>("select polname name from pg_policy where polrelid='public.nutrition_meals'::regclass and polcmd in ('r','*') limit 1")).rows[0].name;
+  await f.db.exec('begin;alter policy '+ '"'+policy.replaceAll('"','""')+'"' +' on public.nutrition_meals using (true)');
+  try{await f.db.exec('set local search_path=pg_catalog');const actual=(await f.db.query<{inventory:unknown}>(definitionSelect)).rows[0].inventory;
+   assert.deepEqual(assessDefinitions(baseline,actual).changed,['policy:public.nutrition_meals:'+policy]);assert.equal(assessSecurity((await f.db.query<{inventory:unknown}>(securitySelect)).rows[0].inventory).status,'CATALOG_CHECKS_MATCH_NOT_RELEASE_APPROVAL');
+  }finally{await f.db.exec('rollback');}
+  // Same name, signature and grants; changed implementation is detectable.
+  await f.db.exec('begin;alter function public.aura_student_nutrition_context(uuid,uuid) security definer;set local search_path=pg_catalog');
+  try{const actual=(await f.db.query<{inventory:unknown}>(definitionSelect)).rows[0].inventory;assert.equal(assessDefinitions(baseline,actual).status,'STOP_DEFINITION_DRIFT');}finally{await f.db.exec('rollback');}
   await f.db.exec('alter table public.nutrition_meals disable row level security');
   assert.deepEqual((await inspect()).failures,['public.nutrition_meals']);
   await f.db.exec('alter table public.nutrition_meals enable row level security;grant update (current_revision) on public.nutrition_meals to authenticated');

@@ -10,7 +10,8 @@ const signatures=[
 const publicFunctions=signatures.map(n=>'public.aura_'+n),privateFunctions=signatures.map(n=>'app_private.'+n);
 const literal=(s:string)=>"'"+s.replaceAll("'","''")+"'";
 const list=(s:readonly string[])=>s.map(literal).join(',');
-const tableNames=[...publicTables,...privateTables],functionNames=[...publicFunctions,...privateFunctions];
+export const privatePilotTableNames=[...publicTables,...privateTables];
+const tableNames=privatePilotTableNames,functionNames=[...publicFunctions,...privateFunctions];
 // Table-level privileges and column-level grants are separate. A deny on
 // table INSERT/UPDATE does not prove that no writable column grants exist.
 export const securitySelect=`with expected_tables as (

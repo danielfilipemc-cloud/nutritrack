@@ -4,6 +4,7 @@ import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {privateDailySessionActivation} from './private-daily-session-activation';
 import {securitySql} from './pilot-private-security';
+import {definitionSql} from './pilot-private-definitions';
 
 const registries=['app_private.aura_migrations','app_private.aura_private_activation','app_private.aura_private_plan_activation','app_private.aura_private_daily_session_activation'] as const;
 const reviewedTables=['app_private.nutrition_assisted_delivery_receipts','app_private.nutrition_food_snapshot_v2','app_private.nutrition_recipe_snapshot_v2','app_private.nutrition_recipe_food_snapshot_v2','app_private.nutrition_plan_snapshot_v2','app_private.nutrition_plan_option_snapshot_v2','app_private.nutrition_plan_consumption_snapshot_v2','app_private.nutrition_snapshot_receipt_v2'] as const;
@@ -30,7 +31,7 @@ export async function pilotPrivateInventory(){
  'session',(select sources from app_private.aura_private_daily_session_activation where id),
  'markerCounts',jsonb_build_array((select count(*) from app_private.aura_private_activation),(select count(*) from app_private.aura_private_plan_activation),(select count(*) from app_private.aura_private_daily_session_activation))
  ) as inventory`;
- return {target:manifest.target,expected,catalogSelect,markerSelect,catalogSql:readonly(catalogSelect),markerSql:readonly(markerSelect),securitySql,status:'NOT_OBSERVED' as const};
+ return {target:manifest.target,expected,catalogSelect,markerSelect,catalogSql:readonly(catalogSelect),markerSql:readonly(markerSelect),securitySql,definitionSql,status:'NOT_OBSERVED' as const};
 }
 function exactBooleanInventory(value:unknown,keys:readonly string[]):value is Record<string,boolean>{
  if(!value||typeof value!=='object'||Array.isArray(value))return false;
@@ -49,5 +50,5 @@ export async function assessMarkers(observed:unknown){
  return isDeepStrictEqual(observed,expected)?'SOURCE_MARKERS_MATCH_NOT_RELEASE_APPROVAL':'STOP_MARKER_MISMATCH';
 }
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
- void pilotPrivateInventory().then(v=>console.log(JSON.stringify({target:v.target,expected:v.expected,catalogSql:v.catalogSql,markerSql:v.markerSql,securitySql:v.securitySql,status:v.status},null,2))).catch(()=>{console.error('Offline inventory preparation failed. No remote action attempted.');process.exitCode=1;});
+ void pilotPrivateInventory().then(v=>console.log(JSON.stringify({target:v.target,expected:v.expected,catalogSql:v.catalogSql,markerSql:v.markerSql,securitySql:v.securitySql,definitionSql:v.definitionSql,status:v.status},null,2))).catch(()=>{console.error('Offline inventory preparation failed. No remote action attempted.');process.exitCode=1;});
 }
