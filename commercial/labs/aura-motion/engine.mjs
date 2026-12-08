@@ -115,7 +115,7 @@ export function analyse(input){
   }
   if(state==="out"){
    if(stable&&z===other){target=f.ms;state="return";}
-   else if(stable&&z===p.start){state="ready";lastAnchor=f.ms;anchor=null;min=180;max=0;}
+   else if(stable&&z===p.start){state="ready";lastAnchor=f.ms;anchor=null;}
   }else if(state==="return"&&stable&&z===p.start){
    const duration=f.ms-anchor;
    if(duration>=400&&target>anchor&&f.ms>target){
@@ -129,11 +129,11 @@ export function analyse(input){
     const primary=observations[p.joint];
     reps.push({index:reps.length+1,startMs:anchor,turnMs:target,endMs:f.ms,firstPhaseMs:target-anchor,returnPhaseMs:f.ms-target,minDeg:primary.minDeg,maxDeg:primary.maxDeg,rangeDeg:primary.rangeDeg,observations});
    }
-   state="ready";lastAnchor=f.ms;anchor=null;target=null;min=180;max=0;
+   state="ready";lastAnchor=f.ms;anchor=null;target=null;
   }
  }
  const coverage=valid/frames.length;
- return {schemaVersion:1,engineVersion:"motion-lab-0.1.1",exercise:input.exercise,side:input.side,view:"side",metric:p.joint,units:"degrees-2d",frameCount:frames.length,validFrames:valid,coverage:round(coverage*100),breaks:gaps,status:coverage<0.8?"insufficient":reps.length?"observed":"no-complete-cycle",repetitions:coverage<0.8?[]:reps,series,limitations:["Ciclos observados, não total garantido.","Ângulos 2D projetados; vista declarada não verificada.","Limiares experimentais de segmentação, não critérios técnicos ou clínicos.","Sem avaliação de segurança, fadiga, coluna ou trajetória da barra.","Métricas secundárias são estimativas observadas no ciclo do indicador principal; não classificam o exercício."]};
+ return {schemaVersion:1,engineVersion:"motion-lab-0.1.2",exercise:input.exercise,side:input.side,view:"side",metric:p.joint,units:"degrees-2d",frameCount:frames.length,validFrames:valid,coverage:round(coverage*100),breaks:gaps,status:coverage<0.8?"insufficient":reps.length?"observed":"no-complete-cycle",repetitions:coverage<0.8?[]:reps,series,limitations:["Ciclos observados, não total garantido.","Ângulos 2D projetados; vista declarada não verificada.","Limiares experimentais de segmentação, não critérios técnicos ou clínicos.","Sem avaliação de segurança, fadiga, coluna ou trajetória da barra.","Métricas secundárias são estimativas observadas no ciclo do indicador principal; não classificam o exercício."]};
 }
 export function synthetic(exercise="back-squat",side="left",angles=null,width=640,height=480){
  const p=profiles[exercise],s=side==="left"?0:1,ids={knee:[23+s,25+s,27+s],hip:[11+s,23+s,25+s],elbow:[11+s,13+s,15+s]}[p.joint];
