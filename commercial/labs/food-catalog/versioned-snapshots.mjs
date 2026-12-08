@@ -121,3 +121,104 @@ export function verifyRecipe(snapshot,snapshots,parent=null){
  check(rebuilt.sha256===snapshot.sha256&&rebuilt.canonicalJson===snapshot.canonicalJson,'Stored recipe does not match calculation');
  return p;
 }
+
+// V2 plan and diary candidates. Server-side only. All references are resolved
+// from a trusted repository, not a catalog or computed values supplied by the UI.
+export const PLAN_ENGINE='aura-plan-2026-12-08-v1';
+function scopedRevision(input,idKey,parent,kind,extraScope=[]){
+ check(uuid(input.organizationId)&&uuid(input.clientId)&&uuid(input[idKey])&&Number.isInteger(input.revision)&&input.revision>=1&&input.revision<=2147483647,'Invalid document scope');
+ for(const k of extraScope)check(uuid(input[k]),'Invalid personal scope');
+ if(input.revision===1){check(input.parentSha===null&&parent===null,'First revision cannot have parent');return;}
+ const p=readEnvelope(parent);
+ check(hash(input.parentSha)&&parent.sha256===input.parentSha&&p.schemaVersion===2&&p.kind===kind&&p.input.revision===input.revision-1&&['organizationId','clientId',idKey,...extraScope].every(k=>p.input[k]===input[k]),'Wrong parent revision or scope');
+}
+function sourceRecipe(ref,recipes,foods,scope){
+ exact(ref,['recipeId','revision','snapshotSha']);
+ check(uuid(ref.recipeId)&&Number.isInteger(ref.revision)&&ref.revision>=1&&hash(ref.snapshotSha),'Invalid recipe reference');
+ const matches=recipes.filter(r=>r.snapshot?.sha256===ref.snapshotSha);
+ check(matches.length===1,'Exact recipe snapshot unavailable or ambiguous');
+ const r=verifyRecipe(matches[0].snapshot,foods,matches[0].parent??null);
+ check(r.input.organizationId===scope.organizationId&&r.input.clientId===scope.clientId&&r.input.recipeId===ref.recipeId&&r.input.revision===ref.revision,'Recipe reference scope/version mismatch');
+ check(r.estimate.portion!==null,'An explicit representative recipe portion is required');
+ return r.estimate.portion;
+}
+function metricSummary(portion){
+ return Object.fromEntries(Object.entries(portion.nutrients).map(([k,n])=>[k,{component:n.component,unit:n.unit,value:n.value}]));
+}
+function sumSelections(options){
+ const metrics=options.map(o=>o.nutrients);
+ return Object.fromEntries(Object.keys(metrics[0]).map(k=>{
+  const n=metrics[0][k];
+  check(metrics.every(m=>m[k]?.unit===n.unit&&m[k]?.component===n.component),'Incompatible nutrient definitions');
+  const unknown=options.filter(o=>o.nutrients[k].value===null).map(o=>o.id);
+  return [k,{component:n.component,unit:n.unit,value:unknown.length?null:metrics.reduce((s,m)=>s+m[k].value,0),unknownOptionIds:unknown}];
+ }));
+}
+function createPlan(input,recipes,foods,parent){
+ exact(input,['organizationId','clientId','planId','revision','parentSha','title','meals']);
+ scopedRevision(input,'planId',parent,'plan-snapshot');
+ check(label(input.title)&&Array.isArray(input.meals)&&input.meals.length>=1&&input.meals.length<=12&&Array.isArray(recipes)&&recipes.length<=1000&&Array.isArray(foods)&&foods.length<=1000,'Invalid plan');
+ const ids=new Set(),refs=new Map();
+ function reserve(id){check(uuid(id)&&!ids.has(id),'Duplicate or invalid option identity');ids.add(id);}
+ function option(o){
+  exact(o,['id','label','recipe']);reserve(o.id);check(label(o.label),'Invalid option label');
+  const portion=sourceRecipe(o.recipe,recipes,foods,input);refs.set(o.recipe.snapshotSha,o.recipe);
+  return {id:o.id,label:o.label,recipe:o.recipe,edibleG:portion.edibleG,nutrients:metricSummary(portion)};
+ }
+ const meals=input.meals.map(m=>{
+  exact(m,['id','label','primary','alternatives']);reserve(m.id);
+  check(label(m.label)&&Array.isArray(m.alternatives)&&m.alternatives.length<=3,'Invalid meal');
+  return {id:m.id,label:m.label,primary:option(m.primary),alternatives:m.alternatives.map(option)};
+ });
+ return envelope({schemaVersion:2,kind:'plan-snapshot',engine:PLAN_ENGINE,input,recipeRefs:[...refs.values()].sort((a,b)=>a.snapshotSha.localeCompare(b.snapshotSha,'en')),meals,primaryTotals:sumSelections(meals.map(m=>m.primary))});
+}
+export function freezePlan(input,recipes,foods,parent=null){return createPlan(input,recipes,foods,parent);}
+export function verifyPlan(snapshot,recipes,foods,parent=null){
+ const p=readEnvelope(snapshot);check(p.schemaVersion===2&&p.kind==='plan-snapshot'&&p.engine===PLAN_ENGINE,'Unsupported plan version');
+ const rebuilt=createPlan(p.input,recipes,foods,parent);
+ check(rebuilt.sha256===snapshot.sha256&&rebuilt.canonicalJson===snapshot.canonicalJson,'Plan calculation mismatch');return p;
+}
+/** Choices are transient; missing choice means principal. No fallback for a
+ * supplied invalid/foreign option, no alternatives added together. */
+export function planSelection(snapshot,recipes,foods,parent,choices={}){
+ const p=verifyPlan(snapshot,recipes,foods,parent);check(obj(choices)&&Object.keys(choices).every(k=>p.meals.some(m=>m.id===k)),'Unknown meal selection');
+ const selected=p.meals.map(m=>{
+  if(!Object.hasOwn(choices,m.id))return m.primary;
+  const o=[m.primary,...m.alternatives].find(x=>x.id===choices[m.id]);check(o,'Option not in selected meal');return o;
+ });
+ return {status:'review-only-estimate',planSha:snapshot.sha256,selected,totals:sumSelections(selected),consumptionDeclared:false};
+}
+function date(v){
+ if(typeof v!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(v)||v.startsWith('0000-'))return false;
+ const d=new Date(v+'T00:00:00Z');return Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===v;
+}
+/** An explicit personal consumption record of ONE representative option.
+ * Actual quantity is declared separately. Not a complete diary or authorization
+ * API. A future trusted writer must derive userId from Auth and enforce dates,
+ * current access, idempotency, privacy and allowed historical plan selection. */
+export function freezePlanConsumption(input,plan,recipes,foods,{planParent=null,entryParent=null}={}){
+ exact(input,['organizationId','clientId','userId','entryId','revision','parentSha','planSha','mealId','optionId','consumedOn','mealKind','quantity']);
+ scopedRevision(input,'entryId',entryParent,'plan-consumption-snapshot',['userId']);
+ check(hash(input.planSha)&&input.planSha===plan.sha256&&date(input.consumedOn)&&['breakfast','lunch','dinner','snack','other'].includes(input.mealKind),'Invalid explicit consumption declaration');
+ const p=verifyPlan(plan,recipes,foods,planParent);
+ check(p.input.organizationId===input.organizationId&&p.input.clientId===input.clientId,'Plan scope mismatch');
+ const meal=p.meals.find(m=>m.id===input.mealId);
+ const selected=meal&&[meal.primary,...meal.alternatives].find(o=>o.id===input.optionId);
+ check(selected,'Option unavailable in exact plan');
+ const q=input.quantity;let factor,edibleG;
+ check(obj(q),'Actual quantity required');
+ if(q.kind==='weighed'){
+  exact(q,['kind','grams']);check(selected.edibleG!==null&&num(q.grams,.001,selected.edibleG),'Weighed portion requires known representative weight, at most one planned portion');
+  edibleG=q.grams;factor=edibleG/selected.edibleG;
+ }else{
+  exact(q,['kind','fraction']);check(q.kind==='declared-fraction'&&num(q.fraction,.001,1),'Explicit fraction of one representative portion required');
+  factor=q.fraction;edibleG=selected.edibleG===null?null:selected.edibleG*factor;
+ }
+ const nutrients=Object.fromEntries(Object.entries(selected.nutrients).map(([k,n])=>[k,{...n,value:n.value===null?null:n.value*factor}]));
+ return envelope({schemaVersion:2,kind:'plan-consumption-snapshot',engine:PLAN_ENGINE,input,recipe:selected.recipe,estimate:{edibleG,factor,nutrients},basis:'declared-consumption-of-representative-portion'});
+}
+export function verifyPlanConsumption(snapshot,plan,recipes,foods,parents={}){
+ const p=readEnvelope(snapshot);check(p.schemaVersion===2&&p.kind==='plan-consumption-snapshot'&&p.engine===PLAN_ENGINE,'Unsupported consumption version');
+ const rebuilt=freezePlanConsumption(p.input,plan,recipes,foods,parents);
+ check(rebuilt.sha256===snapshot.sha256&&rebuilt.canonicalJson===snapshot.canonicalJson,'Consumption calculation mismatch');return p;
+}

@@ -45,13 +45,36 @@ test('copy exact selected plan option into a clean diary draft; no automatic con
  const s=await setup(page);await page.getByRole('button',{name:'Nutrição privada',exact:true}).click();
  const diary=page.getByRole('region',{name:'Nutrição persistente'});
  await diary.getByText('Usar uma refeição do meu plano como base',{exact:true}).click();
- await diary.getByRole('button',{name:'Consultar plano para copiar'}).click();
+ await expect(diary.getByLabel('Refeição do plano')).toBeVisible(); // loads when opened
  await diary.getByLabel('Refeição do plano').selectOption(M);await diary.getByLabel('Opção a copiar').selectOption(ALT);
+ await expect(diary.getByText('Alimento fictício cozinhado · 50 g',{exact:true})).toBeVisible();expect(s.writes()).toBe(0);
  await diary.getByRole('button',{name:'Copiar para rascunho'}).click();
+ await expect(diary.getByRole('heading',{name:'Registar refeição',exact:true})).toBeFocused();
  await expect(diary.getByLabel('Quantidade (g)',{exact:true})).toHaveValue('50');await expect(diary.getByLabel('Hidratos (g) por 100 g',{exact:true})).toHaveValue('');expect(s.writes()).toBe(0);
  await expect(diary.getByText('Usar uma refeição do meu plano como base',{exact:true})).toHaveCount(0);
  await diary.getByLabel('Quantidade (g)',{exact:true}).fill('40');expect(s.writes()).toBe(0);
  // Explicit save only, route captures edited value in this fixture.
  let written=0;await page.route('**/rpc/aura_student_nutrition_meal_save',r=>{const c=r.request().postDataJSON().p_command;expect(c.items[0].quantity.amount).toBe(40);expect(c.items[0].composition.nutrients.carbs).toBeNull();written++;return reply(r,{mealId:'00000000-0000-0000-0000-000000009100',revision:1,replayed:false});});
  await diary.getByRole('button',{name:'Guardar refeição',exact:true}).click();await expect.poll(()=>written).toBe(1);
+});
+
+test('private plan copy clears closed preview, refuses changed plan on recheck and remains usable at 320px',async({page})=>{
+ test.skip(process.env.NEXT_PUBLIC_AURA_RECIPE_PREVIEW!=='1','Opt-in draft copy');
+ await page.setViewportSize({width:320,height:900});const s=await setup(page);
+ await page.getByRole('button',{name:'Nutrição privada',exact:true}).click();
+ const diary=page.getByRole('region',{name:'Nutrição persistente'}),summary=diary.getByText('Usar uma refeição do meu plano como base',{exact:true});
+ await summary.focus();await page.keyboard.press('Enter');await expect(diary.getByLabel('Refeição do plano')).toBeVisible();
+ await diary.getByLabel('Refeição do plano').selectOption(M);await diary.getByLabel('Opção a copiar').selectOption(ALT);
+ await expect(diary.getByText('Alimento fictício cozinhado · 50 g',{exact:true})).toBeVisible();
+ await summary.click();await expect(diary.getByText('Alimento fictício cozinhado · 50 g',{exact:true})).toHaveCount(0);
+ await summary.click();await expect(diary.getByLabel('Refeição do plano')).toHaveValue('');
+ await diary.getByLabel('Refeição do plano').selectOption(M);await diary.getByLabel('Opção a copiar').selectOption(ALT);
+ await page.route('**/rpc/aura_student_nutrition_plan_read',r=>reply(r,{...plan(),revision:2}));
+ await diary.getByRole('button',{name:'Copiar para rascunho'}).click();
+ await expect(diary).toContainText('nada foi copiado');await expect(diary.getByLabel('Nome do alimento',{exact:true})).toHaveValue('');
+ expect(s.writes()).toBe(0);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2)).toBe(true);
+ const heading=diary.getByRole('heading',{name:'Registar refeição',exact:true});
+ await expect(heading).toBeVisible();
+ expect(await heading.evaluate(h=>!!(h.compareDocumentPosition(h.closest('section').querySelector('.tablewrap'))&Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
 });
