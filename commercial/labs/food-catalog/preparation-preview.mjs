@@ -1,7 +1,7 @@
 // Explicit projection of three records from reviewed artifact 16171732898.
 // Not full composition, a cooked food record, or a V1 writer.
 import {normalizeFoundationFood} from './catalog.mjs';
-import {REVIEWED_SOURCE_SHA} from './catalog-pt.mjs';
+import {REVIEWED_SOURCE_SHA,PT_CANDIDATES,localizeCandidates,searchCandidates} from './catalog-pt.mjs';
 import {PROFILES,candidateFactors,RETENTION_SOURCE,RETENTION_VERSION} from './retention-usda.mjs';
 import {prepareBatch} from './recipe-preparation.mjs';
 const selected=[
@@ -44,4 +44,14 @@ export function verifyPreviewSource(catalog){
   }
  }
  return {foods:foods.length,components:selected.length,checks:foods.length*selected.length};
+}
+
+const directory={candidates:PT_CANDIDATES.map(([fdcId,description,name,preparation,aliases])=>({fdcId,description,preparation,localization:{name,aliases}}))};
+export function searchFoodDirectory(query){
+ return searchCandidates(directory,query,{limit:26}).map(f=>({id:f.fdcId,name:f.localization.name,description:f.description,preparation:f.preparation,url:'https://fdc.nal.usda.gov/food-details/'+f.fdcId+'/nutrients',canPreview:foods.some(p=>p.fdcId===f.fdcId)}));
+}
+export function verifyFoodDirectory(catalog){
+ const localized=localizeCandidates(catalog);
+ if(localized.omitted.length||localized.candidates.length!==PT_CANDIDATES.length)throw Error('Editorial food identity mismatch');
+ return {verified:localized.candidates.length};
 }

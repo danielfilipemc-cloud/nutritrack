@@ -6,3 +6,7 @@ export const previewFoods:readonly PreviewFood[];
 export function previewMethods(foodId:number):PreviewMethod[];
 export function preparationPreview(input:{foodId:number;method:string;grams:number;acceptGroupEstimate:boolean}):PreviewResult;
 export function verifyPreviewSource(catalog:unknown):{foods:number;components:number;checks:number};
+
+export type DirectoryFood={id:number;name:string;description:string;preparation:string;url:string;canPreview:boolean};
+export function searchFoodDirectory(query:string):DirectoryFood[];
+export function verifyFoodDirectory(catalog:unknown):{verified:number};

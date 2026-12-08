@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {previewFoods,previewMethods,preparationPreview} from './preparation-preview.mjs';
+import {previewFoods,previewMethods,preparationPreview,searchFoodDirectory} from './preparation-preview.mjs';
 const input={foodId:2646170,method:'roast',grams:200,acceptGroupEstimate:true};
 const metric=(r,id)=>r.metrics.find(n=>n.id===id);
 test('real source projection, published factor and unknowns',()=>{
@@ -20,3 +20,5 @@ test('liquid choices and overhead heat use separate codes, quantities are bounde
  for(const grams of [0,-1,Infinity,5001,NaN])assert.throws(()=>preparationPreview({...input,grams}));
  assert.throws(()=>preparationPreview({...input,foodId:999}));
 });
+
+test('directory searches Portuguese names without automatic substitutions or V1 writes',()=>{const r=searchFoodDirectory('grao de bico');assert.equal(r.length,2);assert.ok(r.every(x=>!x.canPreview));assert.equal(searchFoodDirectory('frango').length,2);assert.ok(searchFoodDirectory('frango').every(x=>x.canPreview));assert.equal(searchFoodDirectory('arroz cozido').length,0);assert.equal(searchFoodDirectory('').length,0);});
