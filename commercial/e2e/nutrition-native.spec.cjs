@@ -226,3 +226,24 @@ test('professional finds saved documents and exact recipes without losing the dr
  await page.setViewportSize({width:320,height:900});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2)).toBe(true);
  expect(state.documentSaved()).toBe(4);expect(state.saved()).toBe(0);
 });
+
+test('all preparation sources share one validated draft summary and preserve edited inputs',async({page})=>{
+ await page.setViewportSize({width:320,height:900});const s=await setup(page);
+ const diary=page.getByRole('region',{name:'Nutrição persistente'}),summary=diary.getByRole('region',{name:'Resumo da refeição em rascunho'});
+ await expect(summary).toContainText('Adiciona os alimentos');
+ await diary.getByLabel('Quantidade (g)',{exact:true}).fill('90');
+ const tools=await openPlanning(page);await fillProduct(tools);
+ await tools.getByRole('button',{name:'Adicionar produto à refeição',exact:true}).click();
+ await expect(diary.getByLabel('Quantidade (g)',{exact:true}).first()).toHaveValue('90');
+ await expect(diary.getByLabel('Nome do alimento',{exact:true})).toHaveCount(2);
+ await expect(summary).toContainText('Completa ou corrige');
+ await diary.getByRole('button',{name:'Remover alimento 1',exact:true}).click();
+ const totals=summary.getByRole('group',{name:'Composição estimada do rascunho'});await expect(totals).toContainText('300');
+ await diary.getByLabel('Hidratos (g) por 100 g',{exact:true}).fill('');await expect(totals).toContainText('composição desconhecida em 1 alimento(s)');
+ await diary.getByLabel('Gordura (g) por 100 g',{exact:true}).fill('0');await expect(totals).toContainText('0');
+ expect(s.saved()).toBe(0);
+ await diary.getByRole('button',{name:'Guardar refeição',exact:true}).click();
+ await expect(diary.getByRole('cell',{name:/Produto inventado.*300 kcal/})).toBeVisible();
+ await expect(summary).toContainText('Adiciona os alimentos');expect(s.saved()).toBe(1);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2)).toBe(true);
+});
