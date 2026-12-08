@@ -1,0 +1,46 @@
+name: AURA dependency lock preflight (isolated)
+on:
+  push:
+    branches: ['chore/aura-dependency-lock-preflight']
+    paths: ['.github/workflows/aura-dependency-lock-preflight.yml']
+permissions:
+  contents: read
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: commercial
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Generate candidate lock from official registry
+        run: |
+          npm view cross-spawn@7.1.2 version engines dependencies --json --registry=https://registry.npmjs.org
+          npm view minimatch@11.0.11 version engines dependencies --json --registry=https://registry.npmjs.org
+          node --input-type=commonjs -e 'const fs=require("node:fs");const p=JSON.parse(fs.readFileSync("package.json","utf8"));if(p.overrides["minimatch@10"]!=="11.0.1")throw Error("unexpected baseline");p.overrides["minimatch@10"]="11.0.11";p.overrides["cross-spawn@7"]="7.1.2";fs.writeFileSync("package.json",JSON.stringify(p,null,2)+"\n");'
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org
+          git diff --check
+          git diff --stat -- package.json package-lock.json
+          git diff -- package.json package-lock.json
+      - name: Check resolved tree and advisory gate
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org
+          npm ls cross-spawn minimatch --all
+          npm audit --audit-level=moderate --registry=https://registry.npmjs.org
+      - name: Check lint and scientific diagnostic
+        run: |
+          npm run lint
+          npx --no-install tsx scripts/pilot-science-probe.ts || test "$?" -eq 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aura-pilot-lock-candidate
+          path: |
+            commercial/package.json
+            commercial/package-lock.json
+          retention-days: 1
