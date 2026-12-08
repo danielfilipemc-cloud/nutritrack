@@ -4,7 +4,7 @@
  * This is not a clinical validator or a replacement for the real SQL/Auth tests.
  */
 import {parseCompositionV1,nutritionTotals,type CompositionV1} from '../lib/nutrition-contract';
-import {foodItems,type FoodDraft} from '../lib/nutrition-editor';
+import {foodItems,validateManualComposition,type FoodDraft} from '../lib/nutrition-editor';
 import {targetBalance,parseManualTargets} from '../lib/nutrition-planning';
 
 const c:CompositionV1={contractVersion:1,basis:{amount:100,unit:'g'},nutrients:{calories:120,protein:10,carbs:20,fat:0}};
@@ -12,7 +12,7 @@ const findings:{id:string;status:'OPEN'|'EXPECTED';observation:string}[]=[];
 const add=(id:string,status:'OPEN'|'EXPECTED',observation:string)=>findings.push({id,status,observation});
 
 try{
- const x=parseCompositionV1({...c,nutrients:{calories:1000,protein:80,carbs:80,fat:80}});
+ const x=validateManualComposition({...c,nutrients:{calories:1000,protein:80,carbs:80,fat:80}});
  const sum=(x.nutrients.protein??0)+(x.nutrients.carbs??0)+(x.nutrients.fat??0);
  add('N01',sum>100?'OPEN':'EXPECTED',`Accepted sum ${sum} g per 100 g`);
 }catch{add('N01','EXPECTED','Clearly impossible composition rejected by parser');}
@@ -23,6 +23,8 @@ try{
  add('N02',item.composition.nutrients.protein===null?'EXPECTED':'OPEN',`Whitespace protein became ${String(item.composition.nutrients.protein)}`);
 }catch{add('N02','EXPECTED','Whitespace-only nutrient rejected rather than silently converted');}
 
+const historical=parseCompositionV1({...c,nutrients:{calories:1000,protein:80,carbs:80,fat:80}});
+if(historical.nutrients.protein!==80)throw Error('Historical V1 parsing unexpectedly changed');
 const portion={composition:c,quantity:{amount:250,unit:'g' as const}};
 const totals=nutritionTotals([portion]);
 if(totals.nutrients.calories!==300||totals.nutrients.protein!==25||totals.nutrients.fat!==0)throw Error('Portion arithmetic regression');
