@@ -7,6 +7,7 @@ const ids=[1087,1089,1090,1091,1092,1093,1095,1162,1177,1178];
 // Ca Fe Mg P K Na Zn C total folate B12; checked against table columns.
 // Published rounded estimates, not evidence that each cell is measured true retention.
 const rows=[
+ ['0801',5,'CHICKEN,BROILED','broil-top-heat',[95,90,75,80,80,80,100,80,60,65]],
  ['0805',5,'CHICKEN,ROASTED','roast', [95,90,75,80,80,80,100,80,60,65]],
  ['0855',5,'CHICKEN,SIMMERED,WO/DRIPPINGS','simmer-discard-liquid',[80,90,65,70,60,70,100,80,60,50]],
  ['0856',5,'CHICKEN,SIMMERED,W/DRIPPINGS','simmer-keep-liquid',[100,100,100,100,100,100,100,85,70,65]],

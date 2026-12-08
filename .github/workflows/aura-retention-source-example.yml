@@ -1,7 +1,7 @@
-name: AURA retention real-source example (isolated)
+name: AURA preparation preview source verification (isolated)
 on:
   push:
-    branches: ['feat/aura-food-retention-evidence']
+    branches: ['feat/aura-nutrition-preparation-preview']
     paths: ['.github/workflows/aura-retention-source-example.yml']
 permissions:
   contents: read
@@ -31,3 +31,4 @@ jobs:
               (p/'source.json').write_bytes(z.read(members[0]))
           PY
       - run: node commercial/labs/food-catalog/retention-real-example.mjs "$RUNNER_TEMP/aura-retention/source.json"
+      - run: node commercial/labs/food-catalog/verify-preparation-preview.mjs "$RUNNER_TEMP/aura-retention/source.json"
