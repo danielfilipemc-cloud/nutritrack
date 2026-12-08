@@ -1,7 +1,7 @@
-name: AURA food catalog source preflight (isolated)
+name: AURA food catalog review and PT candidates (isolated)
 on:
   push:
-    branches: ['feat/aura-pilot-food-catalog']
+    branches: ['feat/aura-food-catalog-review-pt']
     paths: ['.github/workflows/aura-food-catalog-source-preflight.yml']
 permissions:
   contents: read
@@ -16,12 +16,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test commercial/labs/food-catalog/catalog.test.mjs
+      - run: node --test commercial/labs/food-catalog/catalog.test.mjs commercial/labs/food-catalog/catalog-pt.test.mjs
       - name: Download exact official release and inspect archive
         run: |
           mkdir -p "$RUNNER_TEMP/aura-catalog"
           curl --fail --location --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 90 --max-filesize 10000000 'https://fdc.nal.usda.gov/fdc-datasets/FoodData_Central_foundation_food_json_2026-04-30.zip' -o "$RUNNER_TEMP/aura-catalog/source.zip"
-          sha256sum "$RUNNER_TEMP/aura-catalog/source.zip"
+          echo "186e988ec542e913f51ef62b86a47758e8cdd0d1dc3889e7b055581f3c09c77a  $RUNNER_TEMP/aura-catalog/source.zip" | sha256sum --check
           python - <<'PY'
           import zipfile, os, pathlib
           p=pathlib.Path(os.environ['RUNNER_TEMP'])/'aura-catalog'
@@ -31,9 +31,9 @@ jobs:
               (p/'source.json').write_bytes(z.read(members[0]))
           PY
       - name: Generate review-only catalog from real source
-        run: node commercial/labs/food-catalog/import.mjs "$RUNNER_TEMP/aura-catalog/source.json" "$RUNNER_TEMP/aura-catalog/candidate.json"
+        run: node commercial/labs/food-catalog/audit.mjs "$RUNNER_TEMP/aura-catalog/source.json" "$RUNNER_TEMP/aura-catalog/review.json"
       - uses: actions/upload-artifact@v4
         with:
-          name: aura-food-catalog-candidate-2026-04
-          path: ${{ runner.temp }}/aura-catalog/candidate.json
+          name: aura-food-catalog-review-pt-2026-04
+          path: ${{ runner.temp }}/aura-catalog/review.json
           retention-days: 1
