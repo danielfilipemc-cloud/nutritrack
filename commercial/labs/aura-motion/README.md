@@ -1,4 +1,4 @@
-# AURA Motion — laboratório 0.1.1
+# AURA Motion — laboratório 0.1.2
 
 Experimental, independente do build Next.js e dos dados da AURA. Sem conta, armazenamento persistente, API paga ou chamadas de vídeo a terceiros. Não é uma avaliação profissional. Os limites de segmentação distinguem ciclos observáveis, não execução correta. Sem classificação 0–100.
 
@@ -12,3 +12,8 @@ Obter e rever licenças de uma versão fixa de @mediapipe/tasks-vision e do mode
 
 ## Critérios antes da integração
 Conjunto de vídeos consentidos, com variantes, oclusão, ângulos, roupa, luz e dispositivos diversos. Dois avaliadores humanos, acordo entre avaliadores, erro absoluto de ângulo/tempo face a referência, precisão e recall de ciclos, taxa de abstenção, intervalos de confiança por exercício; separar treino e validação por participante. Os limiares atuais são hipóteses técnicas, não normas. Métricas secundárias de joelho, anca e cotovelo são apresentadas apenas quando pelo menos 80% das amostras do ciclo do indicador principal são observáveis; não substituem a validação. Push press é uma variante selecionada manualmente e conta apenas ciclos do cotovelo, não verifica o dip nem distingue push de strict press. Não liberar score, conselhos de segurança, diagnóstico, inferência de fadiga ou comparação longitudinal sem validação específica e revisão profissional. IDs existentes squat = agachamento ao banco, overhead = press sentado, biceps = curl; não transformar silenciosamente em variantes com barra. Sem integração de dados nesta fase.
+
+## Equipamento e apresentação progressiva
+O contrato opcional `equipment` no JSON contém schemaVersion 1, sourceId, trackId, kind (plate/bar-end/dumbbell), view, width, height e frames [{ms,candidates:[{trackId,kind,confidence,cx,cy}]}]. O adaptador externo deve selecionar e manter a identidade; o núcleo nunca a adivinha. Ambiguidade, perda de confiança, timestamps incompatíveis e oclusão não produzem métricas. Resultados em pixels e pixels/s, sem inferência física. Não há detector RF-DETR instalado ou pesos treinados. O exemplo sintético usa um percurso artificial. O vídeo MediaPipe real, se instalado, continua exclusivamente pose.
+
+A interface mostra primeiro o resultado compreensível e uma próxima ação. Detalhes técnicos (ângulos, cobertura, gráficos, equipamentos) ficam recolhidos por defeito, sem esconder o estado de análise insuficiente. Não há garantia de segurança nem pontuação. Testes: `node --test engine.test.mjs equipment.test.mjs`.
