@@ -7,10 +7,10 @@ language plpgsql immutable security invoker set search_path='' as $review$
 declare meal jsonb; alternative jsonb; dish jsonb; dishes jsonb;
 begin
  if jsonb_typeof(p_body) is distinct from 'object' then raise exception using errcode='22023',message='Invalid document body';end if;
- if p_body ? 'items' and not p_body ? 'meals' then
+ if (p_body ? 'items') and not (p_body ? 'meals') then
   perform app_private.nutrition_new_meal_items_plausible(p_body->'items');return;
  end if;
- if jsonb_typeof(p_body->'meals') is distinct from 'array' or p_body ? 'items' then raise exception using errcode='22023',message='Invalid plan body';end if;
+ if jsonb_typeof(p_body->'meals') is distinct from 'array' or (p_body ? 'items') then raise exception using errcode='22023',message='Invalid plan body';end if;
  if jsonb_array_length(p_body->'meals') not between 1 and 12 then raise exception using errcode='22023',message='Invalid plan body';end if;
  for meal in select value from jsonb_array_elements(p_body->'meals') loop
   if jsonb_typeof(meal->'alternatives') is distinct from 'array' then raise exception using errcode='22023',message='Invalid plan alternatives';end if;

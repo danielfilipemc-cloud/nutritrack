@@ -4,6 +4,7 @@ import type {NutritionItemV1} from '../lib/nutrition-command';
 import {nutrientKeys,type CompositionV1} from '../lib/nutrition-contract';
 import {declaredIngredients,compareMealOptions,plannedEstimate} from '../lib/nutrition-document-estimates';
 const format=(n:number|null)=>n===null?'—':new Intl.NumberFormat('pt-PT',{maximumFractionDigits:2}).format(n);
+const formatMass=(n:number)=>new Intl.NumberFormat('pt-PT',{maximumFractionDigits:3}).format(n);
 const labels={calories:'Energia',protein:'Proteína',carbs:'Hidratos',fat:'Gordura'};
 function Summary({estimate}:{estimate:ReturnType<typeof declaredIngredients>}){
  const totals=estimate.nutrients;
@@ -11,7 +12,7 @@ function Summary({estimate}:{estimate:ReturnType<typeof declaredIngredients>}){
 }
 function Foods({items}:{items:NutritionItemV1[]}){
  const estimate=declaredIngredients(items);
- return <><ul>{items.map((item,i)=><li key={i}>{item.label} · {format(item.quantity.amount)} g</li>)}</ul><Summary estimate={estimate}/><p>Quantidade total dos ingredientes indicados: {format(estimate.ingredientMassG)} g. Não representa necessariamente o peso final depois de cozinhar.</p></>;
+ return <><ul>{items.map((item,i)=><li key={i}>{item.label} · {formatMass(item.quantity.amount)} g</li>)}</ul><Summary estimate={estimate}/><p>Quantidade total dos ingredientes indicados: {formatMass(estimate.ingredientMassG)} g. Não representa necessariamente o peso final depois de cozinhar.</p></>;
 }
 function Dish({dish}:{dish:FrozenDish}){
  return dish.source==='manual'?<Foods items={dish.items}/>:<><p>{dish.snapshot.title} · receita versão {dish.revision} (composição congelada)</p><Foods items={dish.snapshot.items}/></>;

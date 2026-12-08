@@ -11,7 +11,8 @@ test('one selected dish per meal, frozen recipe and no double counting of altern
  assert.deepEqual(plannedEstimate(p).nutrients,{calories:250,protein:25,carbs:50,fat:0});
  assert.deepEqual(plannedEstimate(p,{m1:'a1'}).nutrients,{calories:350,protein:null,carbs:70,fat:0});
  assert.equal(plannedEstimate(p).ingredientMassG,250);assert.deepEqual(p,before);
- for(const choices of [{m1:'other'},{m2:'a1'},{foreign:'a1'},{m1:''}])assert.throws(()=>plannedEstimate(p,choices),/não pertence/);
+ const invalidChoices:Record<string,string>[]=[{m1:'other'},{m2:'a1'},{foreign:'a1'},{m1:''}];
+ for(const choices of invalidChoices)assert.throws(()=>plannedEstimate(p,choices),/não pertence/);
 });
 test('comparison preserves zero unknown and direction of differences without a score',()=>{
  const comparison=compareMealOptions(plan().meals[0]);

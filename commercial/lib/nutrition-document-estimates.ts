@@ -10,7 +10,7 @@ export const frozenDishItems=(dish:FrozenDish):readonly NutritionItemV1[]=>dish.
  * Historical compositions remain readable; a failed nominal-mass check is visible.
  */
 export function declaredIngredients(items:readonly NutritionItemV1[]){
- const totals=nutritionTotals(items);
+ const totals=nutritionTotals(items.map(({composition,quantity})=>({composition,quantity})));
  const ingredientMassG=items.reduce((sum,item)=>sum+Math.round(item.quantity.amount*1000),0)/1000;
  const requiresReview=items.some(item=>{try{validateManualComposition(item.composition);return false;}catch{return true;}});
  return {ingredientMassG,nutrients:totals.nutrients,missing:totals.missing,requiresReview};
