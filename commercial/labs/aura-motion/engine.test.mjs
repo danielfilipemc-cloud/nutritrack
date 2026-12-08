@@ -29,3 +29,6 @@ test('push press não afirma variante nem trajeto',()=>{
  const r=analyse(synthetic('barbell-push-press'));
  if(r.repetitions.length!==1||r.metric!=='elbow'||r.repetitions[0].observations.knee.minDeg!==null)throw Error('unsupported inference');
 });
+
+test('aborted approach resets and later full cycle counts',()=>{const r=analyse(synthetic('back-squat','left',[170,170,135,170,170,145,125,85,85,125,145,170,170]));if(r.repetitions.length!==1)throw Error('reset');});
+test('two complete consecutive cycles do not reference removed accumulators',()=>{const x=synthetic();x.frames.push(...synthetic().frames.slice(2).map((f,i)=>({...f,ms:1000+i*100})));if(analyse(x).repetitions.length!==2)throw Error('two cycles');});
