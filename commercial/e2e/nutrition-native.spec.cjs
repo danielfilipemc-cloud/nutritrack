@@ -201,3 +201,28 @@ test('professional draft preview and directory are read-only and selected altern
  await panel.getByRole('button',{name:'Adicionar alternativa',exact:true}).click();await panel.getByLabel('Nome da alternativa',{exact:true}).fill('Outra opção');const alt=panel.getByRole('group',{name:'Composição da alternativa 1',exact:true});await alt.getByLabel('Nome do alimento',{exact:true}).fill('Alternativa fictícia');await alt.getByLabel('Energia (kcal) por 100 g',{exact:true}).fill('200');
  const plan=panel.getByRole('region',{name:'Pré-visualização do plano'});await expect(plan).toContainText('100 kcal');await plan.getByText('Comparar alternativas e simular uma escolha',{exact:true}).click();await plan.getByLabel('Opção simulada').selectOption({label:'Outra opção'});await expect(plan).toContainText('200 kcal');await panel.getByRole('button',{name:'Remover alternativa 1',exact:true}).click();await expect(plan).toContainText('Alternativa já não pertence');await plan.getByRole('button',{name:'Repor opções principais'}).click();await expect(plan).toContainText('100 kcal');expect(state.documentSaved()).toBe(0);
 });
+
+test('professional finds saved documents and exact recipes without losing the draft or creating writes',async({page})=>{
+ const state=await setup(page);await page.getByRole('button',{name:'Receitas e planos',exact:true}).click();
+ const panel=page.getByRole('region',{name:'Documentos nutricionais'});
+ for(const title of ['Puré de batata','Arroz integral']){
+  await panel.getByText('Preparar receita',{exact:true}).click();
+  await panel.getByLabel('Título do documento').fill(title);await panel.getByLabel('Nome do alimento',{exact:true}).fill('Ingrediente fictício');
+  await panel.getByRole('button',{name:'Guardar documento',exact:true}).click();
+  await expect(panel.getByRole('heading',{name:title,exact:true})).toBeVisible();
+  const card=panel.locator('article').filter({has:page.getByRole('heading',{name:title,exact:true})});
+  await card.getByRole('button',{name:'Preparar publicação'}).click();await panel.getByLabel('Motivo da versão').fill('Publicação fictícia');
+  page.once('dialog',d=>d.accept());await panel.getByRole('button',{name:'Confirmar publicação',exact:true}).click();
+  await expect(card).toContainText('versão 2.');
+ }
+ await panel.getByText('Preparar receita',{exact:true}).click();await panel.getByLabel('Título do documento').fill('Rascunho preservado');
+ await panel.getByLabel('Pesquisar documentos').fill('pure');await expect(panel.getByRole('heading',{name:'Puré de batata',exact:true})).toBeVisible();await expect(panel.getByRole('heading',{name:'Arroz integral',exact:true})).toHaveCount(0);
+ await panel.getByLabel('Estado dos documentos').selectOption('draft');await expect(panel).toContainText('Nenhum documento carregado corresponde');await expect(panel.getByLabel('Título do documento')).toHaveValue('Rascunho preservado');
+ await panel.getByRole('button',{name:'Limpar pesquisa e estado'}).click();await expect(panel.getByRole('heading',{name:'Arroz integral',exact:true})).toBeVisible();
+ await panel.getByRole('button',{name:'Planos',exact:true}).click();await panel.getByText('Preparar plano',{exact:true}).click();await panel.getByLabel('Título do documento').fill('Plano fictício');await panel.getByLabel('Nome da refeição',{exact:true}).fill('Almoço');
+ await panel.getByLabel('Origem do prato').selectOption('recipe');const select=panel.getByLabel('Receita e versão publicada');await select.selectOption({label:'Arroz integral · versão 2'});
+ const selected=await select.inputValue();await panel.getByLabel('Pesquisar receitas publicadas carregadas').fill('pure');await expect(select).toHaveValue(selected);await expect(select.locator('option').filter({hasText:'Puré de batata · versão 2'})).toHaveCount(1);
+ await panel.getByLabel('Pesquisar receitas publicadas carregadas').fill('não existe');await expect(select).toHaveValue(selected);await expect(select.locator('option').filter({hasText:'Puré de batata · versão 2'})).toHaveCount(0);
+ await page.setViewportSize({width:320,height:900});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2)).toBe(true);
+ expect(state.documentSaved()).toBe(4);expect(state.saved()).toBe(0);
+});
