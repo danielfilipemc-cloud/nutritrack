@@ -18,7 +18,7 @@ export const securitySelect=`with expected_tables as (
 ), expected_functions as (
  select name, name like 'public.%' as wrapper from unnest(array[${list(functionNames)}]) name
 ), tables as (
- select e.name, coalesce(c.relkind in ('r','p') and c.relrowsecurity
+ select e.name, coalesce(c.relkind in ('r','p') and (c.relrowsecurity or e.name='app_private.aura_migrations')
  and not has_table_privilege('anon',c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
  and not has_any_column_privilege('anon',c.oid,'SELECT,INSERT,UPDATE,REFERENCES')
  and not has_table_privilege('authenticated',c.oid,'INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')

@@ -19,9 +19,9 @@ test('private pilot catalog checks actual RLS, direct column grants, wrappers an
   assert.equal(assessSecurity({}).status,'STOP_INVALID_SECURITY_INVENTORY');
   await f.db.exec('alter table public.nutrition_meals disable row level security');
   assert.deepEqual((await inspect()).failures,['public.nutrition_meals']);
-  await f.db.exec('alter table public.nutrition_meals enable row level security;grant update (meal_kind) on public.nutrition_meals to authenticated');
+  await f.db.exec('alter table public.nutrition_meals enable row level security;grant update (current_revision) on public.nutrition_meals to authenticated');
   assert.deepEqual((await inspect()).failures,['public.nutrition_meals']);
-  await f.db.exec('revoke update (meal_kind) on public.nutrition_meals from authenticated;grant execute on function public.aura_student_nutrition_context(uuid,uuid) to anon');
+  await f.db.exec('revoke update (current_revision) on public.nutrition_meals from authenticated;grant execute on function public.aura_student_nutrition_context(uuid,uuid) to anon');
   assert.deepEqual((await inspect()).failures,['public.aura_student_nutrition_context(uuid,uuid)']);
   await f.db.exec('revoke execute on function public.aura_student_nutrition_context(uuid,uuid) from anon;alter function public.aura_student_nutrition_context(uuid,uuid) security definer');
   assert.deepEqual((await inspect()).failures,['public.aura_student_nutrition_context(uuid,uuid)']);
