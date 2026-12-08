@@ -1,0 +1,10 @@
+import {readFile,writeFile,stat} from 'node:fs/promises';
+import {createHash} from 'node:crypto';
+import {importFoundation} from './catalog.mjs';
+const [input,output]=process.argv.slice(2);
+if(!input||!output||input===output)throw Error('Usage: node import.mjs source.json candidate.json');
+const s=await stat(input);if(!s.isFile()||s.size<1||s.size>50_000_000)throw Error('Unexpected input size');
+const bytes=await readFile(input),sha=createHash('sha256').update(bytes).digest('hex');
+const catalog=importFoundation(JSON.parse(bytes.toString('utf8')),sha);
+await writeFile(output,JSON.stringify(catalog)+'\n',{flag:'wx'});
+console.log(JSON.stringify({source:catalog.source,status:catalog.status,inputCount:catalog.inputCount,acceptedCount:catalog.acceptedCount,quarantinedCount:catalog.quarantinedCount,reviewFlags:catalog.foods.filter(f=>f.reviewFlags.length).length,outputSha256:createHash('sha256').update(await readFile(output)).digest('hex')},null,2));
