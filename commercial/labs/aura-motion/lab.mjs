@@ -1,14 +1,23 @@
 import {analyse,profiles,synthetic} from './engine.mjs';
+import {observeEquipment,equipmentPerCycle,syntheticEquipment} from './equipment.mjs';
+import {presentMotion} from './presentation.mjs';
 const $=id=>document.getElementById(id);
 let url=null, generation=0, busy=false;
 for(const [id,p] of Object.entries(profiles))$('exercise').add(new Option(p.name,id));
 const guide=()=>{$('guide').textContent=profiles[$('exercise').value].guide;};
 $('exercise').onchange=()=>{generation++;guide();resetResults();};$('side').onchange=()=>{generation++;resetResults();};guide();
 const status=t=>{$('status').textContent=t;};
-function resetResults(){ $('summary').textContent='Ainda sem análise.';$('rows').replaceChildren();$('notes').textContent='';const c=$('chart');c.getContext('2d').clearRect(0,0,c.width,c.height); }
+function resetResults(){ $('summary').textContent='Ainda sem análise.';$('rows').replaceChildren();$('equipment').replaceChildren();$('source').textContent='';$('guidance').textContent='';$('technical').open=false;$('notes').textContent='';const c=$('chart');c.getContext('2d').clearRect(0,0,c.width,c.height); }
 function render(input,source){
  const r=analyse(input);
- $('summary').textContent=source+' · '+r.repetitions.length+' ciclos observados · '+r.coverage+'% de frames válidos · '+r.status;
+ let equipment=[],equipmentError='';
+ if(input.equipment){try{if(input.equipment.width!==input.width||input.equipment.height!==input.height)throw Error('Dimensões dos fluxos diferentes.');equipment=equipmentPerCycle(observeEquipment(input.equipment),r);}catch(e){equipmentError=e.message;}}
+ const p=presentMotion(r,{source,equipment});
+ $('summary').textContent=p.title+(p.count===null?'':' · '+p.count+' ciclos observados');
+ $('guidance').textContent=p.message+' '+p.action+'.';
+ $('source').textContent=p.sourceLabel+' · '+r.coverage+'% de amostras válidas · '+r.status;
+ $('equipment').textContent=equipmentError||(!equipment.length?'Sem dados de equipamento.':'');
+ if(equipment.length){const t=document.createElement('table'),h=t.insertRow();for(const x of ['Ciclo','Deslocamento vertical (px)','Desvio horizontal (px)','Velocidade ascendente (px/s)']){const th=document.createElement('th');th.textContent=x;h.append(th);}for(const m of equipment){const row=t.insertRow();for(const x of [m.index,m.verticalRangePx,m.horizontalRangePx,m.meanUpwardSpeedPxS])row.insertCell().textContent=x===null?'—':String(x);} $('equipment').append(t);const note=document.createElement('p');note.textContent='Projeção na imagem, não metros nem velocidade física. Identidade e câmara não verificadas.';$('equipment').append(note);}
  $('notes').textContent=r.limitations.join('\n');
  const table=document.createElement('table'),header=table.insertRow();
  for(const x of ['Ciclo','Fase 1 (s)','Regresso (s)','Amplitude (°)','Joelho (°)','Anca (°)','Cotovelo (°)']){const th=document.createElement('th');th.textContent=x;header.append(th);}
@@ -22,8 +31,8 @@ function render(input,source){
 function guard(){if(busy)throw Error('Já existe uma análise em curso.');if(!$('confirm').checked)throw Error('Confirma a vista lateral e uma pessoa.');}
 function clear(){generation++;if(url)URL.revokeObjectURL(url);url=null;$('video').pause();$('video').removeAttribute('src');$('video').load();$('clip').value='';$('json').value='';resetResults();status('Dados locais limpos.');}
 $('clear').onclick=clear;
-$('sample').onclick=()=>{if(busy)return;generation++;try{render(synthetic($('exercise').value,$('side').value),'SINTÉTICO — não é análise de vídeo');status('Exemplo matemático.');}catch(e){status(e.message);}};
-$('json').onchange=async()=>{const token=++generation;try{guard();const f=$('json').files[0];if(!f)return;if(f.size>12*1024*1024)throw Error('JSON demasiado grande.');const input=JSON.parse(await f.text());if(token!==generation)return;if(input.exercise!==$('exercise').value||input.side!==$('side').value)throw Error('O ficheiro não corresponde à seleção.');resetResults();render(input,'JSON fornecido — origem não verificada');status('Ficheiro processado localmente.');}catch(e){if(token===generation){resetResults();status(e.message);}}};
+$('sample').onclick=()=>{if(busy)return;generation++;try{const input=synthetic($('exercise').value,$('side').value);if(['back-squat','conventional-deadlift','barbell-bench-press','barbell-push-press'].includes(input.exercise))input.equipment=syntheticEquipment(input);render(input,'synthetic');status('Exemplo matemático.');}catch(e){status(e.message);}};
+$('json').onchange=async()=>{const token=++generation;try{guard();const f=$('json').files[0];if(!f)return;if(f.size>12*1024*1024)throw Error('JSON demasiado grande.');const input=JSON.parse(await f.text());if(token!==generation)return;if(input.exercise!==$('exercise').value||input.side!==$('side').value)throw Error('O ficheiro não corresponde à seleção.');resetResults();render(input,'unverified');status('Ficheiro processado localmente.');}catch(e){if(token===generation){resetResults();status(e.message);}}};
 $('clip').onchange=()=>{if(busy)return;generation++;resetResults();if(url)URL.revokeObjectURL(url);url=null;$('video').removeAttribute('src');$('video').load();const f=$('clip').files[0];if(!f)return;if(f.size>200*1024*1024){$('clip').value='';status('Vídeo demasiado grande.');return;}url=URL.createObjectURL(f);$('video').src=url;status('Vídeo selecionado localmente.');};
 $('cancel').onclick=()=>{generation++;status('Cancelamento solicitado.');};
 function seek(video,time){return new Promise((resolve,reject)=>{let timer;const done=()=>{cleanup();resolve();},fail=()=>{cleanup();reject(Error('Não foi possível ler o frame.'));},cleanup=()=>{clearTimeout(timer);video.removeEventListener('seeked',done);video.removeEventListener('error',fail);};if(Math.abs(video.currentTime-time)<0.0001&&video.readyState>=2){resolve();return;}video.addEventListener('seeked',done,{once:true});video.addEventListener('error',fail,{once:true});timer=setTimeout(fail,4000);video.currentTime=time;});}
@@ -46,7 +55,7 @@ $('run').onclick=async()=>{
    frames.push({ms:i*100,landmarks});
    status('Frames amostrados: '+frames.length);await new Promise(r=>setTimeout(r,0));
   }
-  if(token===generation){render({schemaVersion:1,exercise,side,view:'side',width,height,frames},'Vídeo local — experimental, amostragem 10 Hz');status('Análise terminada.');}
+  if(token===generation){render({schemaVersion:1,exercise,side,view:'side',width,height,frames},'video');status('Análise terminada.');}
  }catch(e){if(token===undefined||token===generation){resetResults();status(e.message);}}
  finally{detector?.close();if(busy){busy=false;$('video').controls=true;$('cancel').disabled=true;for(const id of ['run','sample','json','clip','exercise','side','confirm'])$(id).disabled=false;}}
 };
