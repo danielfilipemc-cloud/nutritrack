@@ -50,3 +50,21 @@ jobs:
           name: aura-browser-failure
           path: commercial/test-results
           retention-days: 7
+
+      # Only named screenshots from synthetic local tests; never traces, exports,
+      # credentials or captures from the dedicated real Auth/staging runners.
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: aura-nutrition-visual-fixtures
+          path: |
+            commercial/.aura-integration/native-recipe-320.png
+            commercial/.aura-integration/native-plan-320.png
+            commercial/.aura-integration/personal-plan-320.png
+            commercial/.aura-integration/personal-plan-1440.png
+            commercial/.aura-integration/student-nutrition-320.png
+            commercial/.aura-integration/student-nutrition-1440.png
+            commercial/.aura-integration/unified-meal-draft-320.png
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 7

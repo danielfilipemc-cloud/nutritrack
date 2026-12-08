@@ -242,6 +242,7 @@ test('all preparation sources share one validated draft summary and preserve edi
  await diary.getByLabel('Hidratos (g) por 100 g',{exact:true}).fill('');await expect(totals).toContainText('composição desconhecida em 1 alimento(s)');
  await diary.getByLabel('Gordura (g) por 100 g',{exact:true}).fill('0');await expect(totals).toContainText('0');
  expect(s.saved()).toBe(0);
+ await summary.screenshot({path:'.aura-integration/unified-meal-draft-320.png'});
  await diary.getByRole('button',{name:'Guardar refeição',exact:true}).click();
  await expect(diary.getByRole('cell',{name:/Produto inventado.*300 kcal/})).toBeVisible();
  await expect(summary).toContainText('Adiciona os alimentos');expect(s.saved()).toBe(1);
