@@ -8,7 +8,7 @@ import {nutritionTotals,nutrientKeys} from '../lib/nutrition-contract';
 import NutritionUncertain from './NutritionUncertain';
 import {nutritionRequest} from '../lib/nutrition-request';
 import NutritionPlanningTools from './NutritionPlanningTools';
-import {foodDraft} from '../lib/nutrition-editor';
+import {foodDraft,foodItems} from '../lib/nutrition-editor';
 import {reusableFoods} from '../lib/nutrition-planning';
 import type {NutritionItemV1} from '../lib/nutrition-command';
 import {createStudentNutritionPersistence} from '../lib/nutrition-student-persistence';
@@ -55,7 +55,9 @@ export default function NutritionWorkspace({org,clientId,userId,archived=false,o
  async function mutate(operation:'save'|'void',meal:PersistedNutritionMeal|null=editing){
   const adapter=repo.current;if(!adapter||pending.current||goalsState.pending||!ready||!canWrite||uncertain)return;
   if(operation==='void'&&!window.confirm('Anular este registo, preservando o histórico?'))return;
-  const command={contractVersion:1 as const,requestId:crypto.randomUUID(),mealId:meal?.mealId||null,expectedRevision:meal?.revision||0,consumedOn:day,mealKind:operation==='void'?meal!.mealKind:kind,operation,items:operation==='void'?[]:items.map(item=>({label:item.label,source:'manual' as const,quantity:{amount:Number(item.grams),unit:'g' as const},composition:{contractVersion:1 as const,basis:{amount:100 as const,unit:'g' as const},nutrients:Object.fromEntries(nutrientKeys.map(k=>[k,item[k]===''?null:Number(item[k])])) as Record<typeof nutrientKeys[number],number|null>}}))};
+  let prepared: NutritionItemV1[];
+  try{prepared=operation==='void'?[]:foodItems(items);}catch(e){setMessage(e instanceof Error?e.message:'Revê a composição e as quantidades.');return;}
+  const command:NutritionCommandV1={contractVersion:1,requestId:crypto.randomUUID(),mealId:meal?.mealId||null,expectedRevision:meal?.revision||0,consumedOn:day,mealKind:operation==='void'?meal!.mealKind:kind,operation,items:prepared};
   pending.current=true;setBusy(true);const version=epoch.current;
   try{await adapter.save(command);if(epoch.current!==version)return;reset();setRevision(n=>n+1);}
   catch(e){if(epoch.current!==version)return;if(e instanceof NutritionPersistenceError&&e.kind==='uncertain'){setUncertain(command);setAbandoned(false);}if(e instanceof NutritionPersistenceError&&['conflict','denied'].includes(e.kind)){setReady(false);setWritable(false);setRows([]);setHistory([]);}setMessage(error(e));}
