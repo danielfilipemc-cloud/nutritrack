@@ -2,6 +2,7 @@
 // FAO: https://www.fao.org/4/y4705e/y4705e23.htm
 // EuroFIR: https://www.eurofir.org/report-on-collection-of-rules-on-use-of-recipe-calculation-procedures-including-the-use-of-yield-and-retention-factors-for-imputing-nutrient-values-for-composite-foods/
 import {COMPONENTS,SOURCE} from './catalog.mjs';
+import {verifyPublishedFactor} from './retention-usda.mjs';
 const keys=Object.keys(COMPONENTS);
 const obj=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
 const text=(v,max=400)=>typeof v==='string'&&v.trim().length>0&&v.length<=max&&!/[\x00-\x1f\x7f]/.test(v);
@@ -31,6 +32,7 @@ function factorFor(ingredient,food,k){
  if(ingredient.treatment==='unchanged')return {fraction:1,evidence:null};
  if(!owns(ingredient.retention,k))return null;
  const f=ingredient.retention[k],[component,unit]=COMPONENTS[k];
+ if(obj(f)&&f.basis==='published-usda-retention-estimate')return verifyPublishedFactor(food,ingredient,k,f);
  // True retention is amount remaining / initial amount, not concentration ratio.
  // Only loss/no-loss factors supported. Gains require a separate reviewed model.
  check(obj(f)&&f.foodKey===food.key&&f.inputSha256===food.source.inputSha256&&f.ingredientId===ingredient.id&&f.method===ingredient.method&&f.component===component&&f.unit===unit&&f.basis==='true-retention-fraction'&&num(f.fraction,0,1)&&text(f.reference)&&text(f.version,100),'Fator de retenção incompatível com ingrediente, método ou nutriente.');

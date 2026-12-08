@@ -1,0 +1,33 @@
+name: AURA retention real-source example (isolated)
+on:
+  push:
+    branches: ['feat/aura-food-retention-evidence']
+    paths: ['.github/workflows/aura-retention-source-example.yml']
+permissions:
+  contents: read
+jobs:
+  source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test commercial/labs/food-catalog/*.test.mjs
+      - name: Fetch and verify original composition source
+        run: |
+          mkdir -p "$RUNNER_TEMP/aura-retention"
+          curl --fail --location --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 90 --max-filesize 10000000 'https://fdc.nal.usda.gov/fdc-datasets/FoodData_Central_foundation_food_json_2026-04-30.zip' -o "$RUNNER_TEMP/aura-retention/source.zip"
+          echo "186e988ec542e913f51ef62b86a47758e8cdd0d1dc3889e7b055581f3c09c77a  $RUNNER_TEMP/aura-retention/source.zip" | sha256sum --check
+          python - <<'PY'
+          import zipfile, os, pathlib
+          p=pathlib.Path(os.environ['RUNNER_TEMP'])/'aura-retention'
+          with zipfile.ZipFile(p/'source.zip') as z:
+              members=[x for x in z.infolist() if not x.is_dir() and x.filename.lower().endswith('.json')]
+              assert len(members)==1 and 0<members[0].file_size<=50000000
+              (p/'source.json').write_bytes(z.read(members[0]))
+          PY
+      - run: node commercial/labs/food-catalog/retention-real-example.mjs "$RUNNER_TEMP/aura-retention/source.json"
