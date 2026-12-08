@@ -6,18 +6,25 @@ import {documentSql,documentCommand,planBody,recipeBody} from './native-document
 import {nutritionAccess,deny} from './nutrition-db-fixture';
 import {id} from './foundation-fixture';
 import {parsePersonalPlanState} from '../lib/nutrition-personal-plan';
+import {planChoiceDraft} from '../lib/nutrition-plan-draft';
+import {foodItems} from '../lib/nutrition-editor';
 import type {DocumentCommand,PlanBody,FrozenDish} from '../lib/nutrition-document-command';
 type Receipt={documentId:string;revision:number;replayed:boolean};
 const org=id(10),client=id(100),student=id(4),scope={organizationId:org,clientId:client,userId:student};
 const prepared=(name:string)=>readFile(new URL('../supabase/prepared/'+name,import.meta.url),'utf8');
 const review=(name:string)=>readFile(new URL('../supabase/review/'+name,import.meta.url),'utf8');
-async function fixture(){
+async function fixture(daily=false){
  const f=await personalFixture();
  await f.db.exec('reset role;begin;'+await readFile(documentSql,'utf8')+await prepared('20261114234627_nutrition_personal_plan_reference.sql')+await prepared('20261115004835_nutrition_personal_plan_changes.sql')+await review('nutrition-new-meal-mass.sql')+await review('nutrition-new-document-mass.sql')+await review('nutrition-assisted-delivery.sql')+'commit;');
  await nutritionAccess(f);
  const coach=()=>f.asStudent(2,{aal:'aal2',amr:[{method:'totp',timestamp:Math.floor(Date.now()/1000)}]});
- const pupil=()=>f.asStudent(4,{aal:'aal2',amr:[{method:'totp',timestamp:Math.floor(Date.now()/1000)}]});
+ const pupil=(age=0)=>f.asStudent(4,{aal:'aal2',amr:[{method:'totp',timestamp:Math.floor(Date.now()/1000)-age}]});
  await f.db.exec(`reset role;insert into app_private.organization_security(organization_id,require_sensitive_aal2,revision,updated_by) values('${org}',true,1,'${id(1)}');insert into auth.mfa_factors values('${student}','verified','totp'),('${id(2)}','verified','totp');`);
+ if(daily){
+  await f.db.exec(`reset role;alter table auth.sessions add column created_at timestamptz default now()-interval '1 day';alter table auth.sessions add column aal text default 'aal2';alter table auth.sessions add column factor_id uuid;alter table auth.mfa_factors add column id uuid default gen_random_uuid();alter table auth.users add column banned_until timestamptz;update auth.sessions s set factor_id=f.id from auth.mfa_factors f where f.user_id=s.user_id;`);
+  for(const n of ['20261113225825_nutrition_personal_targets.sql','20261114003207_nutrition_personal_export.sql','20261115235255_private_participant_daily_session.sql','20261116154212_participant_thirty_day_sessions.sql'])await f.db.exec('begin;'+await prepared(n)+'commit;');
+  await f.db.exec(`insert into app_private.participant_session_policy values('${org}','${client}','${student}',true,2592000,1,'Synthetic explicit choice',now());`);
+ }
  const save=async(c:DocumentCommand)=>{await coach();return (await f.db.query<{x:Receipt}>('select aura_nutrition_document_save($1,$2,$3::jsonb) x',[org,client,JSON.stringify(c)])).rows[0].x;};
  const op=(n:number,r:Receipt,operation:'publish'|'withdraw',kind:'recipe'|'plan')=>save({...documentCommand(n,kind),documentId:r.documentId,expectedRevision:r.revision,operation,body:null,reason:'Revisão fictícia'});
  const r=await save(documentCommand(8500));const published=await op(8501,r,'publish','recipe');
@@ -33,7 +40,7 @@ async function fixture(){
 test('assisted delivery freezes exact published recipe and alternative; consultation is not consumption',async()=>{
  const f=await fixture();try{
   assert.equal((await f.read()).status,'none');
-  await deny(f.deliver(f.draft,0,8510),'PT409');
+  await deny(f.deliver(f.draft,0,8510),'22023'); // revision 1 is structurally ineligible
   await deny(f.deliver(f.pub,0,8511,'deliver',id(8)),'42501');
   await f.coach();await deny(f.invoke(f.pub,0,8512),'42501');
   await f.pupil();await deny(f.invoke(f.pub,0,8513),'42501');
@@ -72,5 +79,25 @@ test('private adjustments remain private and block assisted overwrite or withdra
   await f.db.exec(`reset role;update client_users set revoked_at=now() where user_id='${student}';`);
   await deny(f.deliver(f.pub,0,8530),'42501');
   assert.equal(await f.count('app_private.nutrition_personal_plan_versions'),2);assert.equal(await f.count('nutrition_meals'),0);
+ }finally{await f.db.close();}
+});
+
+test('full private session chain: delivery, exact selected draft, voluntary save, recent export and expiry',async()=>{
+ const f=await fixture(true);try{
+  await f.deliver(f.pub,0,8540);await f.pupil(86400);
+  const raw=(await f.db.query<{x:unknown}>('select aura_student_nutrition_plan_read($1,$2) x',[org,client])).rows[0].x;
+  const state=parsePersonalPlanState(raw,scope),meal=state.body!.meals[0],draft=planChoiceDraft(raw,scope,{revision:state.revision,mealId:meal.id,alternativeId:meal.alternatives[0].id});
+  assert.equal(draft[0].grams,'50');assert.equal(draft[0].carbs,'');
+  assert.equal((await f.db.query('select * from nutrition_meals')).rows.length,0);
+  // Actual consumed quantity may differ: explicit edit, then separate save.
+  draft[0].grams='40';const cmd={...personalCommand(8541),items:foodItems(draft)};
+  await f.db.query('select aura_student_nutrition_meal_save($1,$2,$3::jsonb)',[org,client,JSON.stringify(cmd)]);
+  const rows=(await f.db.query<{amount:number}>('select grams::float8 amount from nutrition_meal_items')).rows;assert.deepEqual(rows,[{amount:40}]);
+  await deny(f.db.query('select aura_student_nutrition_plan_export($1,$2)',[org,client]),'PT403');
+  await f.pupil();await f.db.query('select aura_student_nutrition_plan_export($1,$2)',[org,client]);
+  await f.coach();assert.equal((await f.db.query('select * from nutrition_meals')).rows.length,0);
+  await f.db.exec(`reset role;update auth.sessions set created_at=now()-interval '30 days' where user_id='${student}';`);
+  await f.pupil();await deny(f.db.query('select aura_student_nutrition_plan_read($1,$2)',[org,client]),'42501');
+  assert.equal(await f.count('nutrition_meals'),1);
  }finally{await f.db.close();}
 });

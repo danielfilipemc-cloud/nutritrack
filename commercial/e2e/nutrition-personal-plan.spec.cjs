@@ -39,3 +39,19 @@ test('plan revision conflict preserves edit; uncertain feedback blocks retry and
 test('revocation during a plan save preserves draft and never reports success',async({page})=>{
  await setup(page);const panel=page.getByRole('region',{name:'O meu plano alimentar'});await panel.getByRole('button',{name:'Editar o meu plano',exact:true}).click();const form=panel.getByRole('form',{name:'Editar o meu plano'});await form.getByLabel('Motivo do ajuste').fill('Rascunho fictício durante revogação');await page.route('**/rpc/aura_student_nutrition_plan_change',r=>reply(r,{code:'42501'},403));await form.getByRole('button',{name:'Guardar ajustes do plano'}).click();await expect(panel).toContainText('Acesso recusado');await expect(form.getByLabel('Motivo do ajuste')).toHaveValue('Rascunho fictício durante revogação');await expect(panel).not.toContainText('Plano guardado ·');
 });
+
+test('copy exact selected plan option into a clean diary draft; no automatic consumption or overwrite',async({page})=>{
+ test.skip(process.env.NEXT_PUBLIC_AURA_RECIPE_PREVIEW!=='1','Opt-in draft copy');
+ const s=await setup(page);await page.getByRole('button',{name:'Nutrição privada',exact:true}).click();
+ const diary=page.getByRole('region',{name:'Nutrição persistente'});
+ await diary.getByText('Usar uma refeição do meu plano como base',{exact:true}).click();
+ await diary.getByRole('button',{name:'Consultar plano para copiar'}).click();
+ await diary.getByLabel('Refeição do plano').selectOption(M);await diary.getByLabel('Opção a copiar').selectOption(ALT);
+ await diary.getByRole('button',{name:'Copiar para rascunho'}).click();
+ await expect(diary.getByLabel('Quantidade (g)',{exact:true})).toHaveValue('50');await expect(diary.getByLabel('Hidratos (g) por 100 g',{exact:true})).toHaveValue('');expect(s.writes()).toBe(0);
+ await expect(diary.getByText('Usar uma refeição do meu plano como base',{exact:true})).toHaveCount(0);
+ await diary.getByLabel('Quantidade (g)',{exact:true}).fill('40');expect(s.writes()).toBe(0);
+ // Explicit save only, route captures edited value in this fixture.
+ let written=0;await page.route('**/rpc/aura_student_nutrition_meal_save',r=>{const c=r.request().postDataJSON().p_command;expect(c.items[0].quantity.amount).toBe(40);expect(c.items[0].composition.nutrients.carbs).toBeNull();written++;return reply(r,{mealId:'00000000-0000-0000-0000-000000009100',revision:1,replayed:false});});
+ await diary.getByRole('button',{name:'Guardar refeição',exact:true}).click();await expect.poll(()=>written).toBe(1);
+});
