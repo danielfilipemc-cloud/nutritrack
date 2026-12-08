@@ -64,3 +64,23 @@ test('private export rejects a foreign projection and reports size limits withou
 test('late private export from A cannot trigger a download after switching to B',async({page})=>{
  await setup(page,{two:true});let release,started=false,settled=false,downloads=0;const pending=new Promise(resolve=>release=resolve);page.on('download',()=>downloads++);await page.route('**/rpc/aura_student_nutrition_export',async r=>{started=true;await pending;try{await reply(r,emptyExport());}finally{settled=true;}});await page.getByRole('button',{name:'Privacidade',exact:true}).click();await page.getByRole('button',{name:'Exportar nutrição privada',exact:true}).click();await expect.poll(()=>started).toBe(true);await page.getByRole('combobox',{name:'Acompanhamento',exact:true}).selectOption(D);await expect(page.getByRole('heading',{name:'Conta própria fictícia B'})).toBeVisible();release();await expect.poll(()=>settled).toBe(true);await expect(page.getByRole('region',{name:'Exportação de nutrição privada'})).not.toContainText('Ficheiro completo');expect(downloads).toBe(0);
 });
+
+test('mobile diary prioritizes registration and keeps references and corrections accessible',async({page})=>{
+ await page.setViewportSize({width:320,height:900});const s=await setup(page);
+ const diary=page.getByRole('region',{name:'Nutrição persistente'}),heading=diary.getByRole('heading',{name:'Registar refeição',exact:true}),refs=diary.getByRole('region',{name:'Referências privadas do dia'});
+ await expect(heading).toBeVisible();await expect(refs).toContainText('Sem referências guardadas neste dia.');
+ // Read and keyboard order follow the visible structure, without CSS reordering.
+ expect(await heading.evaluate(h=>!!(h.compareDocumentPosition(h.closest('section').querySelector('[aria-label="Referências privadas do dia"]'))&Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
+ await page.evaluate(()=>{document.activeElement?.blur();window.scrollTo(0,0);});
+ await page.screenshot({path:'.aura-integration/student-diary-default-320.png',fullPage:true});
+ await diary.getByLabel('Nome do alimento',{exact:true}).fill('Refeição fictícia móvel');
+ await diary.getByRole('button',{name:'Guardar refeição',exact:true}).click();
+ await expect(diary.getByRole('cell',{name:/Refeição fictícia móvel/})).toBeVisible();
+ await editTargets(page);
+ await diary.getByRole('button',{name:'Editar',exact:true}).click();
+ await expect(diary.getByRole('heading',{name:'Corrigir registo',exact:true})).toBeFocused();
+ await expect(diary.getByLabel('Nome do alimento',{exact:true})).toHaveValue('Refeição fictícia móvel');
+ await expect(refs.getByLabel('Referência de energia (kcal)',{exact:true})).toHaveValue('1800');
+ expect(s.saved()).toBe(1);expect(s.targetsSaved()).toBe(0);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2)).toBe(true);
+});
