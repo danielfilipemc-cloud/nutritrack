@@ -16,3 +16,16 @@ function cases(check){
  check("não herda propriedades de Object",()=>{const x=synthetic();x.exercise="toString";let threw=false;try{analyse(x)}catch{threw=true}if(!threw)throw Error("prototype");});
 }
 cases((name,fn)=>test(name,fn));
+test('amplitude inclui ambos os extremos do ciclo',()=>{
+ const r=analyse(synthetic());
+ if(r.repetitions[0].rangeDeg!==85)throw Error('range');
+});
+test('métricas secundárias não observáveis permanecem desconhecidas',()=>{
+ const r=analyse(synthetic());
+ const m=r.repetitions[0].observations.elbow;
+ if(m.coverage!==0||m.minDeg!==null||m.maxDeg!==null||m.rangeDeg!==null)throw Error('unknown');
+});
+test('push press não afirma variante nem trajeto',()=>{
+ const r=analyse(synthetic('barbell-push-press'));
+ if(r.repetitions.length!==1||r.metric!=='elbow'||r.repetitions[0].observations.knee.minDeg!==null)throw Error('unsupported inference');
+});
