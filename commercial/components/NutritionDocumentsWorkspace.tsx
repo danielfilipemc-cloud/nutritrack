@@ -10,6 +10,7 @@ import NutritionFoodEditor from './NutritionFoodEditor';
 import NutritionPlanEditor from './NutritionPlanEditor';
 import NutritionUncertain from './NutritionUncertain';
 import NutritionDocumentPreview from './NutritionDocumentPreview';
+import NutritionPreparationPreview from './NutritionPreparationPreview';
 type Draft={id:string|null;revision:number;operation:DocumentCommand['operation'];title:string;notes:string;foods:FoodDraft[];meals:MealDraft[];reason:string;dirty:boolean};
 const fresh=():Draft=>({id:null,revision:0,operation:'save',title:'',notes:'',foods:[foodDraft()],meals:[mealDraft()],reason:'',dirty:false});
 type Row=Awaited<ReturnType<ReturnType<typeof createNutritionDocumentPersistence>['list']>>['documents'][number];
@@ -52,6 +53,7 @@ export default function NutritionDocumentsWorkspace(props:NutritionContext&{onDi
   <button className="outline" disabled={resource.busy} onClick={resource.refresh}>Atualizar documentos</button><p role="status">{resource.loading?'A carregar documentos…':resource.message||message}</p>
   {uncertain&&<NutritionUncertain requestId={uncertain.requestId} busy={resource.busy} abandoned={abandoned} onCheck={()=>void check()} onAbandon={()=>setAbandoned(true)}/>}
   {resource.ready&&<>
+   {kind==='recipe'&&resource.canWrite&&process.env.NEXT_PUBLIC_AURA_RECIPE_PREVIEW==='1'&&<NutritionPreparationPreview key={props.org+':'+props.clientId}/>}
    <p>{rows.length} documentos carregados{next?' · há mais páginas':''}. Uma nova publicação pode exigir retirar primeiro o plano anterior.</p>
    {rows.map(({current,published})=><article key={current.documentId} className="panel"><h3>{current.body.title}</h3><p>Versão atual {current.revision} · {current.status==='draft'?'Rascunho':current.status==='published'?'Publicado':'Retirado'}</p><p>{published?`Disponível: ${published.body.title}, versão ${published.revision}.`:'Sem publicação disponível.'}</p>
     <NutritionDocumentPreview version={current}/>{published&&published.revision!==current.revision&&<NutritionDocumentPreview version={published}/>}

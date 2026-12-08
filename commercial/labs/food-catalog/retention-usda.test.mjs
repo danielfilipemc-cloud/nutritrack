@@ -10,7 +10,7 @@ const batch=i=>({schemaVersion:1,id:'batch-1',allInputsDeclared:true,distributio
 const calc=(f,i)=>prepareBatch({status:'review-only',foods:[f]},batch(i));
 test('transcribed source profiles distinguish liquid use and preparation; no macros or vitamin A RAE invented',()=>{
  const f=food(),i=ingredient(f);const a=candidateFactors(f,i,{code:'0805',acceptGroupEstimate:true});
- assert.equal(PROFILES.length,4);assert.equal(Object.keys(a).length,10);assert.equal(a[1092].fraction,.8);assert.equal(a[1178].fraction,.65);assert.equal(a[1003],undefined);assert.equal(a[1106],undefined);assert.equal(a[1114],undefined);
+ assert.equal(PROFILES.length,5);assert.equal(Object.keys(a).length,10);assert.equal(a[1092].fraction,.8);assert.equal(a[1178].fraction,.65);assert.equal(a[1003],undefined);assert.equal(a[1106],undefined);assert.equal(a[1114],undefined);
  const b=candidateFactors(f,ingredient(f,'simmer-discard-liquid'),{code:'0855',acceptGroupEstimate:true});
  const c=candidateFactors(f,ingredient(f,'simmer-keep-liquid'),{code:'0856',acceptGroupEstimate:true});
  assert.equal(b[1092].fraction,.6);assert.equal(c[1092].fraction,1);assert.equal(b[1178].fraction,.5);assert.equal(c[1178].fraction,.65);
