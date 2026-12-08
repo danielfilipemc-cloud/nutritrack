@@ -3,7 +3,7 @@ const $=id=>document.getElementById(id);
 let url=null, generation=0, busy=false;
 for(const [id,p] of Object.entries(profiles))$('exercise').add(new Option(p.name,id));
 const guide=()=>{$('guide').textContent=profiles[$('exercise').value].guide;};
-$('exercise').onchange=guide;guide();
+$('exercise').onchange=()=>{generation++;guide();resetResults();};$('side').onchange=()=>{generation++;resetResults();};guide();
 const status=t=>{$('status').textContent=t;};
 function resetResults(){ $('summary').textContent='Ainda sem análise.';$('rows').replaceChildren();$('notes').textContent='';const c=$('chart');c.getContext('2d').clearRect(0,0,c.width,c.height); }
 function render(input,source){
@@ -11,8 +11,8 @@ function render(input,source){
  $('summary').textContent=source+' · '+r.repetitions.length+' ciclos observados · '+r.coverage+'% de frames válidos · '+r.status;
  $('notes').textContent=r.limitations.join('\n');
  const table=document.createElement('table'),header=table.insertRow();
- for(const x of ['Ciclo','Fase 1 (s)','Regresso (s)','Amplitude (°)']){const th=document.createElement('th');th.textContent=x;header.append(th);}
- for(const rep of r.repetitions){const row=table.insertRow();for(const x of [rep.index,rep.firstPhaseMs/1000,rep.returnPhaseMs/1000,rep.rangeDeg])row.insertCell().textContent=String(x);}
+ for(const x of ['Ciclo','Fase 1 (s)','Regresso (s)','Amplitude (°)','Joelho (°)','Anca (°)','Cotovelo (°)']){const th=document.createElement('th');th.textContent=x;header.append(th);}
+ for(const rep of r.repetitions){const row=table.insertRow();for(const x of [rep.index,rep.firstPhaseMs/1000,rep.returnPhaseMs/1000,rep.rangeDeg,...['knee','hip','elbow'].map(key=>{const m=rep.observations[key];return m.minDeg===null?'— ('+m.coverage+'%)':m.minDeg+'–'+m.maxDeg;})])row.insertCell().textContent=String(x);}
  $('rows').replaceChildren(table);
  const c=$('chart'),ctx=c.getContext('2d');ctx.clearRect(0,0,c.width,c.height);ctx.strokeStyle='#7ed6d0';ctx.lineWidth=2;ctx.beginPath();
  let previous=null;const start=r.series[0].ms,end=r.series.at(-1).ms;
@@ -22,7 +22,7 @@ function render(input,source){
 function guard(){if(busy)throw Error('Já existe uma análise em curso.');if(!$('confirm').checked)throw Error('Confirma a vista lateral e uma pessoa.');}
 function clear(){generation++;if(url)URL.revokeObjectURL(url);url=null;$('video').pause();$('video').removeAttribute('src');$('video').load();$('clip').value='';$('json').value='';resetResults();status('Dados locais limpos.');}
 $('clear').onclick=clear;
-$('sample').onclick=()=>{if(busy)return;try{render(synthetic($('exercise').value,$('side').value),'SINTÉTICO — não é análise de vídeo');status('Exemplo matemático.');}catch(e){status(e.message);}};
+$('sample').onclick=()=>{if(busy)return;generation++;try{render(synthetic($('exercise').value,$('side').value),'SINTÉTICO — não é análise de vídeo');status('Exemplo matemático.');}catch(e){status(e.message);}};
 $('json').onchange=async()=>{const token=++generation;try{guard();const f=$('json').files[0];if(!f)return;if(f.size>12*1024*1024)throw Error('JSON demasiado grande.');const input=JSON.parse(await f.text());if(token!==generation)return;if(input.exercise!==$('exercise').value||input.side!==$('side').value)throw Error('O ficheiro não corresponde à seleção.');resetResults();render(input,'JSON fornecido — origem não verificada');status('Ficheiro processado localmente.');}catch(e){if(token===generation){resetResults();status(e.message);}}};
 $('clip').onchange=()=>{if(busy)return;generation++;resetResults();if(url)URL.revokeObjectURL(url);url=null;$('video').removeAttribute('src');$('video').load();const f=$('clip').files[0];if(!f)return;if(f.size>200*1024*1024){$('clip').value='';status('Vídeo demasiado grande.');return;}url=URL.createObjectURL(f);$('video').src=url;status('Vídeo selecionado localmente.');};
 $('cancel').onclick=()=>{generation++;status('Cancelamento solicitado.');};
