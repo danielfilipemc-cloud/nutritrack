@@ -1,8 +1,10 @@
 export function measurement(value:string, max:number, decimals:number):number|null {
 
- if (!value.trim()) return null;
-
- const n=Number(value);
+ const input=value.trim();
+ if (!input) return null;
+ // Decimal measurements only. No scientific notation, hexadecimal or grouping separators.
+ if (!/^(?:\d+(?:[.,]\d+)?|[.,]\d+)$/.test(input)) throw new Error("Indica um número decimal, sem separadores de milhares.");
+ const n=Number(input.replace(',','.'));
 
  if (!Number.isFinite(n)||n<=0||n>max||Math.abs(n*10**decimals-Math.round(n*10**decimals))>1e-7) throw new Error("Medição fora dos limites ou precisão inválida.");
 
