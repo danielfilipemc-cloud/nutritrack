@@ -45,6 +45,15 @@ export const profiles = Object.freeze({
     "guide": "Vista lateral com um braço visível.",
     "demoId": "biceps"
   },
+  "barbell-push-press": {
+    "name": "Push press com barra (seleção manual)",
+    "joint": "elbow",
+    "start": "low",
+    "low": 110,
+    "high": 150,
+    "guide": "Vista lateral com ombro, cotovelo, pulso, anca, joelho e tornozelo visíveis. Conta ciclos do braço; não confirma a variante nem a trajetória da barra.",
+    "demoId": null
+  },
   "bench-squat": {
     "name": "Agachamento ao banco",
     "joint": "knee",
@@ -66,10 +75,11 @@ export function analyse(input){
  const {width,height,frames}=input;
  if(!Number.isInteger(width)||!Number.isInteger(height)||width<64||height<64||width>8192||height>8192||!Array.isArray(frames)||frames.length<2||frames.length>3600)throw new Error("Dimensões ou número de frames inválidos.");
  const p=profiles[input.exercise],s=input.side==="left"?0:1;
- const ids={knee:[23+s,25+s,27+s],hip:[11+s,23+s,25+s],elbow:[11+s,13+s,15+s]}[p.joint];
- let prev=-1, valid=0, state="seek", anchor=null, target=null, min=180,max=0, lastAnchor=null, candidate=null, streak=0, gaps=0;
+ const joints={knee:[23+s,25+s,27+s],hip:[11+s,23+s,25+s],elbow:[11+s,13+s,15+s]};
+ const ids=joints[p.joint];
+ let prev=-1, valid=0, state="seek", anchor=null, target=null, lastAnchor=null, candidate=null, streak=0, gaps=0;
  const reps=[],series=[];
- const reset=()=>{state="seek";anchor=null;target=null;lastAnchor=null;candidate=null;streak=0;min=180;max=0;};
+ const reset=()=>{state="seek";anchor=null;target=null;lastAnchor=null;candidate=null;streak=0;};
  const zone=a=>a<=p.low?"low":a>=p.high?"high":"mid";
  const other=p.start==="high"?"low":"high";
  const round=n=>Math.round(n*10)/10;
@@ -77,10 +87,19 @@ export function analyse(input){
   if(!f||!Number.isFinite(f.ms)||f.ms<0||f.ms<=prev||f.ms>120000)throw new Error("Timestamps inválidos; exige ordem crescente e máximo de 120 segundos.");
   if(prev>=0&&f.ms-prev>250){gaps++;reset();}
   prev=f.ms;
-  const pts=ids.map(i=>f.landmarks?.[i]);
-  const ok=Array.isArray(f.landmarks)&&f.landmarks.length===33&&pts.every(q=>q&&Number.isFinite(q.x)&&Number.isFinite(q.y)&&q.x>=0&&q.x<=1&&q.y>=0&&q.y<=1&&Number.isFinite(q.visibility)&&q.visibility>=0.7&&q.visibility<=1&&(q.presence===undefined||Number.isFinite(q.presence)&&q.presence>=0.7&&q.presence<=1));
-  const a=ok?angle(...pts,width,height):null;
-  series.push({ms:f.ms,angle:a===null?null:round(a)});
+  const pointOk=q=>q&&Number.isFinite(q.x)&&Number.isFinite(q.y)&&q.x>=0&&q.x<=1&&q.y>=0&&q.y<=1&&Number.isFinite(q.visibility)&&q.visibility>=0.7&&q.visibility<=1&&(q.presence===undefined||Number.isFinite(q.presence)&&q.presence>=0.7&&q.presence<=1);
+  const measure=indices=>{
+   if(!Array.isArray(f.landmarks)||f.landmarks.length!==33)return null;
+   const pts=indices.map(i=>f.landmarks[i]);
+   return pts.every(pointOk)?angle(...pts,width,height):null;
+  };
+  const a=measure(ids);
+  const metrics={};
+  for(const [key,indices] of Object.entries(joints)){
+   const value=key===p.joint?a:measure(indices);
+   metrics[key]=value===null?null:round(value);
+  }
+  series.push({ms:f.ms,angle:a===null?null:round(a),metrics});
   if(a===null){gaps++;reset();continue;}
   valid++;
   const z=zone(a);
@@ -92,20 +111,29 @@ export function analyse(input){
   }
   if(state==="ready"){
    if(z===p.start){lastAnchor=f.ms;continue;}
-   anchor=lastAnchor;min=a;max=a;state="out";
+   anchor=lastAnchor;state="out";
   }
-  min=Math.min(min,a);max=Math.max(max,a);
   if(state==="out"){
    if(stable&&z===other){target=f.ms;state="return";}
    else if(stable&&z===p.start){state="ready";lastAnchor=f.ms;anchor=null;min=180;max=0;}
   }else if(state==="return"&&stable&&z===p.start){
    const duration=f.ms-anchor;
-   if(duration>=400&&target>anchor&&f.ms>target)reps.push({index:reps.length+1,startMs:anchor,turnMs:target,endMs:f.ms,firstPhaseMs:target-anchor,returnPhaseMs:f.ms-target,minDeg:round(min),maxDeg:round(max),rangeDeg:round(max-min)});
+   if(duration>=400&&target>anchor&&f.ms>target){
+    const cycle=series.filter(q=>q.ms>=anchor&&q.ms<=f.ms);
+    const observations={};
+    for(const key of Object.keys(joints)){
+     const values=cycle.map(q=>q.metrics[key]).filter(v=>v!==null);
+     const coverage=values.length/cycle.length;
+     observations[key]=coverage<0.8?{coverage:round(coverage*100),minDeg:null,maxDeg:null,rangeDeg:null}:{coverage:round(coverage*100),minDeg:Math.min(...values),maxDeg:Math.max(...values),rangeDeg:round(Math.max(...values)-Math.min(...values))};
+    }
+    const primary=observations[p.joint];
+    reps.push({index:reps.length+1,startMs:anchor,turnMs:target,endMs:f.ms,firstPhaseMs:target-anchor,returnPhaseMs:f.ms-target,minDeg:primary.minDeg,maxDeg:primary.maxDeg,rangeDeg:primary.rangeDeg,observations});
+   }
    state="ready";lastAnchor=f.ms;anchor=null;target=null;min=180;max=0;
   }
  }
  const coverage=valid/frames.length;
- return {schemaVersion:1,engineVersion:"motion-lab-0.1.0",exercise:input.exercise,side:input.side,view:"side",metric:p.joint,units:"degrees-2d",frameCount:frames.length,validFrames:valid,coverage:round(coverage*100),breaks:gaps,status:coverage<0.8?"insufficient":reps.length?"observed":"no-complete-cycle",repetitions:coverage<0.8?[]:reps,series,limitations:["Ciclos observados, não total garantido.","Ângulos 2D projetados; vista declarada não verificada.","Limiares experimentais de segmentação, não critérios técnicos ou clínicos.","Sem avaliação de segurança, fadiga, coluna ou trajetória da barra."]};
+ return {schemaVersion:1,engineVersion:"motion-lab-0.1.1",exercise:input.exercise,side:input.side,view:"side",metric:p.joint,units:"degrees-2d",frameCount:frames.length,validFrames:valid,coverage:round(coverage*100),breaks:gaps,status:coverage<0.8?"insufficient":reps.length?"observed":"no-complete-cycle",repetitions:coverage<0.8?[]:reps,series,limitations:["Ciclos observados, não total garantido.","Ângulos 2D projetados; vista declarada não verificada.","Limiares experimentais de segmentação, não critérios técnicos ou clínicos.","Sem avaliação de segurança, fadiga, coluna ou trajetória da barra.","Métricas secundárias são estimativas observadas no ciclo do indicador principal; não classificam o exercício."]};
 }
 export function synthetic(exercise="back-squat",side="left",angles=null,width=640,height=480){
  const p=profiles[exercise],s=side==="left"?0:1,ids={knee:[23+s,25+s,27+s],hip:[11+s,23+s,25+s],elbow:[11+s,13+s,15+s]}[p.joint];
