@@ -30,3 +30,5 @@ test('microgram spelling aliases preserve original unit and amount, no cross-uni
  }
  for(const unit of ['MG','IU','G']){const raw=fixture();raw.foodNutrients.push(row(1177,unit,23.5));assert.throws(()=>normalizeFoundationFood(raw,sha));}
 });
+
+test('null and malformed source records remain quarantined, never treated as foods',()=>{const r=importFoundation({FoundationFoods:[null,fixture(),{fdcId:555,dataType:'Foundation',description:'Synthetic',foodNutrients:null}]},sha);assert.equal(r.acceptedCount,1);assert.equal(r.quarantinedCount,2);assert.equal(r.quarantine[0].fdcId,null);assert.equal(r.quarantine[1].fdcId,555);});

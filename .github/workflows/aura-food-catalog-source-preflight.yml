@@ -30,7 +30,7 @@ jobs:
               assert len(members)==1 and 0<members[0].file_size<=50000000, 'Unexpected archive layout'
               (p/'source.json').write_bytes(z.read(members[0]))
           PY
-      - name: Generate review-only catalog from real source
+      - name: Generate review-only catalog and null-safe audit from real source
         run: node commercial/labs/food-catalog/audit.mjs "$RUNNER_TEMP/aura-catalog/source.json" "$RUNNER_TEMP/aura-catalog/review.json"
       - uses: actions/upload-artifact@v4
         with:
