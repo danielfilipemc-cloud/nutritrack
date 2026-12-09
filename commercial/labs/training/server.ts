@@ -1,0 +1,45 @@
+/** Disposable browser fixture only. Never a deployable service. */
+import {createServer} from 'node:http';
+import {createRequire} from 'node:module';
+import {readFile} from 'node:fs/promises';
+import {fileURLToPath} from 'node:url';
+import {foundationFixture,id} from '../../tests/foundation-fixture';
+import {prepareTrainingWrite} from '../../lib/training-write';
+import {parseTrainingRead} from '../../lib/training-read';
+const require=createRequire(import.meta.url),tsxRequire=createRequire(require.resolve('tsx'));
+const {build}=tsxRequire('esbuild') as {build:(options:Record<string,unknown>)=>Promise<{outputFiles:{text:string}[]}>};
+const root=new URL('../../',import.meta.url),scope={organizationId:id(10),clientId:id(100)},planId=id(700),today='2026-12-09',port=3198;
+async function main(){
+ if(process.env.AURA_TRAINING_REHEARSAL!=='1'||process.env.AURA_E2E_LIVE==='1'||process.env.AURA_E2E_AUTH==='1')throw Error('Local synthetic fixture only');
+ const js=(await build({entryPoints:[fileURLToPath(new URL('./browser.tsx',import.meta.url))],bundle:true,write:false,platform:'browser',format:'iife',jsx:'automatic',define:{'process.env.NODE_ENV':'"production"'}})).outputFiles[0].text;
+ const css=(await readFile(new URL('app/style.css',root),'utf8'))+'\n'+await readFile(new URL('app/training.css',root),'utf8');
+ const db=(await foundationFixture()).db;
+ await db.exec(await readFile(new URL('supabase/review/training-native-v1.sql',root),'utf8'));
+ await db.exec(`insert into public.client_users(organization_id,client_id,user_id) values('${id(10)}','${id(100)}','${id(4)}');
+ insert into public.client_assignments values('${id(10)}','${id(100)}','${id(2)}');
+ insert into app_private.training_capabilities_v1 values('${id(10)}','${id(2)}',true);`);
+ const server=createServer(async(req,res)=>{
+  res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');
+  const json=(status:number,body:unknown)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(body));};
+  try{
+   if(req.headers.host!=='127.0.0.1:'+port){json(403,{});return;}
+   if(req.method==='GET'&&(req.url==='/professional'||req.url==='/student')){res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'"});res.end('<!doctype html><html lang="pt"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Treino — ensaio local</title><link rel="stylesheet" href="/fixture.css"><main id="root"></main><script src="/fixture.js"></script></html>');return;}
+   if(req.method==='GET'&&req.url==='/fixture.js'){res.writeHead(200,{'Content-Type':'text/javascript'});res.end(js);return;}
+   if(req.method==='GET'&&req.url==='/fixture.css'){res.writeHead(200,{'Content-Type':'text/css'});res.end(css+'\nmain{max-width:900px;margin:auto;padding:12px}fieldset{min-width:0}input,select,textarea{max-width:100%;box-sizing:border-box}');return;}
+   const m=/^\/fixture\/(professional|student)\/(read|write)$/.exec(req.url??'');if(!m){json(404,{});return;}
+   const student=m[1]==='student',actor=id(student?4:2);
+   const read=async()=> (await db.query<{value:unknown}>('select app_private.training_read_v1($1,$2,$3,$4,$5) value',[scope.organizationId,scope.clientId,actor,planId,student])).rows[0].value;
+   if(m[2]==='read'&&req.method==='GET'){json(200,await read());return;}
+   if(m[2]!=='write'||req.method!=='POST'||req.headers.origin!=='http://127.0.0.1:'+port){json(403,{});return;}
+   let body='';for await(const chunk of req){body+=chunk;if(body.length>524288){json(413,{});return;}}
+   const projection=parseTrainingRead(await read(),student?'student':'professional',scope,planId,today);
+   const raw=JSON.parse(body),c=prepareTrainingWrite(raw,scope,today,projection.active?{eventRevision:projection.active.publicationRevision,plan:projection.active.plan}:undefined);
+   if(c.planId!==planId||student!==(c.operation==='record')){json(403,{});return;}
+   const r=(await db.query<{value:unknown}>('select app_private.training_write_v1($1,$2,$3,$4,$5,$6,$7,$8::jsonb) value',[scope.organizationId,scope.clientId,actor,c.requestId,c.planId,c.operation,c.expected,JSON.stringify(c.body)])).rows[0].value;
+   json(200,r);
+  }catch{json(400,{error:'fixture command refused'});}
+ });
+ server.listen(port,'127.0.0.1');
+ process.on('SIGTERM',()=>{server.close(()=>void db.close().finally(()=>process.exit(0)));});
+}
+void main().catch(()=>{console.error('Local training rehearsal failed');process.exitCode=1;});

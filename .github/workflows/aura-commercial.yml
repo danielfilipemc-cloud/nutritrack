@@ -44,6 +44,9 @@ jobs:
           NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_e2e_fixture
           NEXT_TELEMETRY_DISABLED: '1'
       - run: npm run test:e2e
+      - run: npx playwright test --config playwright.training-rehearsal.config.cjs
+        env:
+          AURA_TRAINING_REHEARSAL: '1'
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
