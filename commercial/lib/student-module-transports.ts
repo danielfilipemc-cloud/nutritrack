@@ -49,6 +49,8 @@ export function createStudentModuleTransports(client:StudentModuleRpcClient,scop
     }
    };
   },
+  nutritionRange:(end:string,days:7|30|90,signal:AbortSignal)=>call('aura_student_nutrition_range_v1',{p_end:end,p_days:days},signal,false,te),
+  publishedAssessments:(signal:AbortSignal)=>call('aura_student_published_assessments_v1',{},signal,false,te),
   recovery:{
    readDay:(day,signal)=>call('aura_student_recovery_day_v1',{p_day:day},signal,false,re),
    readWindow:(end,days,signal)=>call('aura_student_recovery_window_v1',{p_end:end,p_days:days},signal,false,re),
