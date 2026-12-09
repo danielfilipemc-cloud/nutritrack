@@ -26,11 +26,12 @@ export function trainingObservations(model:TrainingReadV1,scope:TrainingScope,to
       const allLoad=complete&&done.every(r=>r.loadKg!==null),allRir=complete&&done.every(r=>r.rir!==null);
       return {requestId:h.execution.requestId,date:h.execution.performedOn,performed:done.length,planned:rows.length,
        amount:complete?done.reduce((sum,r)=>sum+r.amount!,0):null,
+       targetCounts:{below:done.filter(r=>r.amount!<i.target.min).length,within:done.filter(r=>r.amount!>=i.target.min&&r.amount!<=i.target.max).length,above:done.filter(r=>r.amount!>i.target.max).length,skipped:rows.filter(r=>r.status==='skipped').length,unrecorded:rows.filter(r=>r.status==='not-recorded').length},
        // Only identical external load across every performed set can be displayed as a single value.
        uniformLoadKg:allLoad&&done.every(r=>r.loadKg===done[0].loadKg)?done[0].loadKg:null,
        rirRange:allRir?{min:Math.min(...done.map(r=>r.rir!)),max:Math.max(...done.map(r=>r.rir!))}:null};
      });
-     return {itemId:i.id,exerciseName:trainingExercise(i.exerciseId).name,mode:i.mode,side,points};
+     return {itemId:i.id,exerciseName:trainingExercise(i.exerciseId).name,mode:i.mode,side,target:{...i.target},points};
     });
    }))};
  });

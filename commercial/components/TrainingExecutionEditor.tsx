@@ -1,6 +1,7 @@
 'use client';
 import {useState,type FormEvent} from 'react';
 import {trainingExercise} from '../lib/training-catalog';
+import TrainingExerciseGuide from './TrainingExerciseGuide';
 import {changeResultStatus,executionDraftProgress,executionTrainingCommand,type ExecutionEditorDraft,type ExecutionResultDraft} from '../lib/training-editor';
 import type {TrainingActiveV1} from '../lib/training-read';
 import type {TrainingScope} from '../lib/training-contract';
@@ -22,6 +23,7 @@ export default function TrainingExecutionEditor({active,scope,today,requestId,va
  <label>Dia do treino<input type="date" required max={today<active.plan.to?today:active.plan.to} min={active.plan.from} value={value.performedOn} onChange={e=>patch({performedOn:e.target.value})}/></label>
  <p role="status">{progress.performed} realizadas · {progress.skipped} não realizadas · {progress.unrecorded} por registar.</p>
  {session.blocks.map(b=><section key={b.id}><h3>{b.title}</h3><p>Descanso planeado após {b.kind==='single'?'série':'ronda'}: {b.restSeconds} s.</p>
+ {b.items.map(i=><details key={i.id}><summary>Consultar {trainingExercise(i.exerciseId).name}</summary><TrainingExerciseGuide exerciseId={i.exerciseId}/></details>)}
  {value.results.map((row,index)=>{const i=b.items.find(x=>x.id===row.itemId);if(!i)return null;const e=trainingExercise(i.exerciseId),unit=i.mode==='reps'?'repetições':'segundos';return <fieldset key={row.itemId+':'+row.round+':'+row.side}><legend>{e.name} · {b.kind==='single'?'Série':'Ronda'} {row.round}{sides[row.side]}</legend>
  <p>Planeado: {i.target.min===i.target.max?i.target.min:i.target.min+'–'+i.target.max} {unit}{i.loadKg===null?'':' · carga externa '+i.loadKg+' kg'}{i.rir===null?'':' · RIR '+i.rir}.</p>
  <label>Estado<select value={row.status} onChange={ev=>{const status=ev.target.value as ExecutionResultDraft['status'];if(status!=='performed'&&[row.amount,row.loadKg,row.rir].some(Boolean)&&!window.confirm('Limpar os valores desta série?'))return;update(index,changeResultStatus(row,status));}}><option value="not-recorded">Por registar</option><option value="performed">Realizada</option><option value="skipped">Não realizada</option></select></label>

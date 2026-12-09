@@ -38,7 +38,7 @@ test('observations stay within exact publication and sides, exclude incomplete t
  const m=parseTrainingRead({active:null,executions:[third,second,first],hasMore:false},'student',scope,planId,today),groups=trainingObservations(m,scope,today);
  assert.equal(groups.length,2);const group=groups.find(g=>g.publicationRevision===2)!;
  const left=group.positions.find(p=>p.side==='left')!,right=group.positions.find(p=>p.side==='right')!;
- assert.deepEqual(left.points.map(p=>p.amount),[16,null]);assert.deepEqual(right.points.map(p=>p.amount),[16,16]);assert.equal(left.points[1].uniformLoadKg,null);assert.deepEqual(left.points[0].rirRange,{min:2,max:2});
+ assert.deepEqual(left.points.map(p=>p.amount),[16,null]);assert.deepEqual(left.points[0].targetCounts,{below:0,within:2,above:0,skipped:0,unrecorded:0});assert.deepEqual(left.points[1].targetCounts,{below:0,within:1,above:0,skipped:0,unrecorded:1});assert.deepEqual(right.points.map(p=>p.amount),[16,16]);assert.equal(left.points[1].uniformLoadKg,null);assert.deepEqual(left.points[0].rirRange,{min:2,max:2});
 });
 test('real PGlite transport rehearsal: explicit draft, publish, actual record, receipt replay and review',async()=>{
  const f=await foundationFixture();try{
@@ -60,4 +60,11 @@ test('real PGlite transport rehearsal: explicit draft, publish, actual record, r
  await pupil.read();assert.equal(pupil.projection?.executions.length,1);assert.equal(pupil.projection?.executions[0].review?.feedback,'Feedback fictício');
  assert.equal((await f.db.query<{n:number}>('select count(*)::int n from app_private.training_receipts_v1')).rows[0].n,4);
  }finally{await f.db.close();}
+});
+
+test('range review distinguishes below, above, skipped and missing without crediting unknown values',()=>{
+ const raw=execution(740);raw.outcome='partial';raw.results[0].amount=7;raw.results[2].amount=13;raw.results[1]={...raw.results[1],status:'skipped',amount:null,loadKg:null,rir:null};raw.results[3]={...raw.results[3],status:'not-recorded',amount:null,loadKg:null,rir:null};
+ const m=parseTrainingRead({active,executions:[{...active,execution:raw,review:null}],hasMore:false},'student',scope,planId,today),g=trainingObservations(m,scope,today)[0];
+ const left=g.positions.find(p=>p.side==='left')!.points[0],right=g.positions.find(p=>p.side==='right')!.points[0];
+ assert.deepEqual(left.targetCounts,{below:1,within:0,above:1,skipped:0,unrecorded:0});assert.deepEqual(right.targetCounts,{below:0,within:0,above:0,skipped:1,unrecorded:1});assert.equal(right.amount,null);
 });

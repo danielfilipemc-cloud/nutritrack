@@ -8,8 +8,15 @@ test('native training editors exercise real synthetic SQL draft publication exec
  await staff.getByRole('button',{name:'Adicionar sessão'}).click();
  await staff.getByLabel('Nome da sessão').fill('Treino A');await staff.getByLabel('Nome do bloco').fill('Bloco A');
  await staff.getByLabel('Séries',{exact:true}).fill('1');await staff.getByLabel('Descanso após série (s)').fill('90');
- await staff.getByLabel('Exercício',{exact:true}).selectOption('squat');await staff.getByLabel('Mínimo').fill('8');await staff.getByLabel('Máximo').fill('12');
+ await staff.getByLabel('Pesquisar exercício, músculo ou material').fill('quadriceps banco');
+ await staff.getByLabel('Exercício',{exact:true}).selectOption('squat');
+ await staff.getByText('Movimento e orientação',{exact:true}).click();await expect(staff).toContainText('Quadríceps');
+ await staff.getByLabel('Pesquisar exercício, músculo ou material').fill('sem correspondencia');await expect(staff.getByLabel('Exercício',{exact:true})).toHaveValue('squat');
+ await staff.getByLabel('Pesquisar exercício, músculo ou material').fill('');await staff.getByLabel('Mínimo').fill('8');await staff.getByLabel('Máximo').fill('12');
  await staff.getByLabel('Carga externa total (kg), opcional').fill('20');
+ page.once('dialog',d=>d.dismiss());await staff.getByRole('button',{name:'Escolher Agachamento goblet'}).click();await expect(staff.getByLabel('Exercício',{exact:true})).toHaveValue('squat');await expect(staff.getByLabel('Carga externa total (kg), opcional')).toHaveValue('20');
+ page.once('dialog',d=>d.accept());await staff.getByRole('button',{name:'Escolher Agachamento goblet'}).click();await expect(staff.getByLabel('Exercício',{exact:true})).toHaveValue('goblet-squat');await expect(staff.getByLabel('Mínimo')).toHaveValue('');await expect(staff.getByLabel('Carga externa total (kg), opcional')).toHaveValue('');
+ await staff.getByLabel('Exercício',{exact:true}).selectOption('squat');await staff.getByLabel('Mínimo').fill('8');await staff.getByLabel('Máximo').fill('12');await staff.getByLabel('Carga externa total (kg), opcional').fill('20');
  page.once('dialog',d=>d.accept());await staff.getByRole('button',{name:'Validar rascunho'}).click();
  await expect(staff).toContainText('Operação confirmada.');await expect(staff.getByRole('button',{name:'Publicar para Aluno fictício'})).toBeEnabled();
  await student.getByRole('button',{name:'Atualizar treino'}).click();await expect(student).toContainText('Sem plano disponibilizado.');
@@ -28,7 +35,7 @@ test('native training editors exercise real synthetic SQL draft publication exec
  page.once('dialog',d=>d.accept());await staff.getByRole('button',{name:'Confirmar revisão'}).click();await expect(staff).toContainText('Feedback: Feedback fictício');
  await student.getByRole('button',{name:'Atualizar treino'}).click();await expect(student).toContainText('Feedback: Feedback fictício');
  await student.getByText('Evolução dos registos carregados',{exact:true}).click();
- await student.getByText('Agachamento ao banco',{exact:true}).click();await expect(student).toContainText('9 reps');
+ await student.getByText('Agachamento ao banco',{exact:true}).click();await expect(student).toContainText('9 reps');await expect(student).toContainText('1 no intervalo');
  expect(await pupil.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2)).toBe(true);
  expect(await student.evaluate(el=>el.scrollWidth<=el.clientWidth+2)).toBe(true);
  expect(await staff.evaluate(el=>el.scrollWidth<=el.clientWidth+2)).toBe(true);
