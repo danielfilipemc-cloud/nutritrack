@@ -18,3 +18,12 @@
 .aura-evolution-chart svg{display:block;width:100%;height:auto;max-width:520px}
 .aura-evolution-chart table{width:100%;table-layout:fixed}
 .aura-personal-grid select{display:block;max-width:100%;width:100%}
+
+/* Shared lab identity, navigation and visible focus; not production Auth. */
+.aura-rehearsal-header{display:flex;flex-direction:column;gap:12px;padding:12px;margin:0 0 16px;min-width:0;border-bottom:1px solid currentColor}
+.aura-rehearsal-header p{margin:4px 0}
+.aura-rehearsal-subtitle{font-weight:700;font-size:1.15rem}
+.aura-rehearsal-nav{display:flex;flex-wrap:wrap;gap:6px;min-width:0}
+.aura-rehearsal-nav a{color:inherit;border:1px solid transparent;border-radius:8px;display:inline-flex;align-items:center;padding:8px 10px;min-height:44px;text-decoration:none}
+.aura-rehearsal-nav a[aria-current="page"]{border-color:currentColor;font-weight:700;text-decoration:underline;text-underline-offset:4px}
+.aura-rehearsal-nav a:focus-visible{outline:2px solid currentColor;outline-offset:2px}

@@ -1,5 +1,7 @@
 import {createRoot} from 'react-dom/client';
 import TrainingWorkspace from '../../components/TrainingWorkspace';
+import RehearsalShell from './RehearsalShell';
+import AssessmentFixture from './AssessmentFixture';
 import PersonalEvolution from '../../components/PersonalEvolution';
 import type {EvolutionPeriod} from '../../lib/personal-evolution';
 import PersonalOverview from '../../components/PersonalOverview';
@@ -7,6 +9,7 @@ import RecoveryWorkspace from '../../components/RecoveryWorkspace';
 import type {RecoveryTransport} from '../../lib/recovery-session';
 import type {TrainingTransport} from '../../lib/training-session';
 const id=(n:number)=>'00000000-0000-0000-0000-'+String(n).padStart(12,'0');
+const professionalAssessment=location.pathname==='/assessment/professional';
 const recovery=location.pathname==='/recovery';
 const overview=location.pathname==='/overview';
 const evolution=location.pathname==='/evolution';
@@ -32,4 +35,4 @@ async function assessmentRead(signal:AbortSignal){
 async function nutritionRangeRead(days:EvolutionPeriod,signal:AbortSignal){
  const r=await fetch('/fixture/nutrition/range?days='+days,{signal});if(!r.ok)throw Error('Fixture unavailable');return r.json();
 }
-createRoot(document.getElementById('root')!).render(<><p>Ensaio local — dados fictícios</p>{audience==='student'&&<nav aria-label="Acompanhamento pessoal"><a href="/overview" aria-current={overview?"page":undefined}>Resumo</a> · <a href="/student" aria-current={recovery||overview||evolution?undefined:"page"}>Treino</a> · <a href="/recovery" aria-current={recovery?"page":undefined}>Recuperação</a> · <a href="/evolution" aria-current={evolution?"page":undefined}>Evolução</a></nav>}{evolution?<PersonalEvolution identityKey="synthetic-student" scope={scope} today="2026-12-09" planId={id(700)} trainingRead={transport.read} recoveryRead={recoveryPort.readWindow} nutritionRangeRead={nutritionRangeRead} assessmentRead={assessmentRead}/>:overview?<PersonalOverview identityKey="synthetic-student" scope={scope} today="2026-12-09" planId={id(700)} trainingRead={transport.read} recoveryRead={recoveryPort.readWindow} nutritionRead={nutritionRead} assessmentRead={assessmentRead} links={{training:"/student",recovery:"/recovery"}}/>:recovery?<RecoveryWorkspace identityKey="synthetic-student" scope={scope} today="2026-12-09" transport={recoveryPort} training={{planId:id(700),read:transport.read}}/>:<TrainingWorkspace identityKey={'synthetic-'+audience} scope={scope} planId={id(700)} audience={audience} today="2026-12-09" transport={transport} recipient={audience==='professional'?{id:id(4),label:'Aluno fictício'}:undefined}/>}</>);
+createRoot(document.getElementById('root')!).render(<RehearsalShell role={audience} path={location.pathname}>{professionalAssessment?<AssessmentFixture/>:evolution?<PersonalEvolution identityKey="synthetic-student" scope={scope} today="2026-12-09" planId={id(700)} trainingRead={transport.read} recoveryRead={recoveryPort.readWindow} nutritionRangeRead={nutritionRangeRead} assessmentRead={assessmentRead}/>:overview?<PersonalOverview identityKey="synthetic-student" scope={scope} today="2026-12-09" planId={id(700)} trainingRead={transport.read} recoveryRead={recoveryPort.readWindow} nutritionRead={nutritionRead} assessmentRead={assessmentRead} links={{training:"/student",recovery:"/recovery"}}/>:recovery?<RecoveryWorkspace identityKey="synthetic-student" scope={scope} today="2026-12-09" transport={recoveryPort} training={{planId:id(700),read:transport.read}}/>:<TrainingWorkspace identityKey={'synthetic-'+audience} scope={scope} planId={id(700)} audience={audience} today="2026-12-09" transport={transport} recipient={audience==='professional'?{id:id(4),label:'Aluno fictício'}:undefined}/>}</RehearsalShell>);
