@@ -4,6 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {foundationFixture,id} from './foundation-fixture';
 import {businessToday} from '../lib/care';
 import {parseRecoveryDay,recoveryWindow,recoveryScaleVersion} from '../lib/recovery-contract';
+import {createRecoverySession} from '../lib/recovery-session';
 test('personal Recovery storage: current body, exact latest replay, remove, stale refusal and relinking',async()=>{
  const f=await foundationFixture(),scope={organizationId:id(10),clientId:id(100)},today=businessToday();
  try{
@@ -27,6 +28,14 @@ test('personal Recovery storage: current body, exact latest replay, remove, stal
  assert.deepEqual((await f.db.query<{n:number;stored:number}>('select count(*)::int n,count(body)::int as stored from app_private.recovery_days_v1')).rows[0],{n:1,stored:0});
  await assert.rejects(write(4,0,803,body),/Recovery revision conflict/);
  assert.equal((await write(4,3,804,body)).revision,4);
+ // The same adapter used by a future UI is connected to the genuine local SQL.
+ let lose=true;const session=createRecoverySession({readDay:async()=>read(4),readWindow:async()=>window(4),write:async c=>{
+  const r=(await f.db.query<{value:unknown}>('select app_private.recovery_write_v1($1,$2,$3,$4,$5,$6,$7::jsonb) value',[scope.organizationId,scope.clientId,id(4),c.day,c.expectedRevision,c.requestId,c.body===null?null:JSON.stringify(c.body)])).rows[0].value;
+  if(lose){lose=false;throw Error('simulated lost response after commit');}return r;
+ }},{scope,today:()=>today});
+ await session.readDay(today);await assert.rejects(session.save(revised,id(805)),/por confirmar/);assert.equal(session.state.uncertain,true);
+ assert.equal((await session.retryExact()).replayed,true);assert.equal((await session.readDay(today)).revision,5);assert.equal((await session.readWindow(today,7)).sleep.averageMinutes,0);
+ assert.equal((await session.remove(id(806))).removed,true);assert.deepEqual(await read(4),{revision:6,body:null});session.dispose();
  await f.db.exec(`update public.client_users set user_id='${id(8)}' where organization_id='${id(10)}' and client_id='${id(100)}'`);
  await assert.rejects(read(4),/Recovery access denied/);await assert.rejects(write(4,3,804,body),/Recovery access denied/);
  assert.deepEqual(await read(8),{revision:0,body:null});assert.deepEqual(await window(8),[]);
