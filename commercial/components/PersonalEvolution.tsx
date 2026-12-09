@@ -65,7 +65,7 @@ function Period(p:Props&{days:EvolutionPeriod}){
  return <div className="aura-personal-grid">
   <section aria-label="Evolução do treino"><h2>Treino</h2>
    <div role="status">{training.status==='loading'?<p>A consultar treino…</p>:training.status==='unavailable'?<p>Evolução de treino indisponível.</p>:<>
-    <p>{training.value.sessions} sessões registadas · {training.value.recordedDays} dias · {training.value.performedSlots} séries/lados realizados.</p>
+    <p>{training.value.sessions} {training.value.sessions===1?'sessão registada':'sessões registadas'} · {training.value.recordedDays} {training.value.recordedDays===1?'dia':'dias'} · {training.value.performedSlots} {training.value.performedSlots===1?'série/lado realizado':'séries/lados realizados'}.</p>
     <p>{training.value.activePublication===null?'Sem publicação ativa.':'Apenas publicação ativa e execuções carregadas.'} {training.value.limited?'O histórico carregado é limitado.':''}</p>
    </>}</div>
    {training.status==='ready'&&<><label>Indicador de treino<select value={trainingMetric} onChange={e=>setTrainingMetric(e.target.value as typeof trainingMetric)}><option value="frequency">Sessões registadas</option><option value="volume">Séries/lados realizados</option></select></label><PointChart {...range} points={training.value[trainingMetric]} label={trainingMetric==='frequency'?'Sessões registadas':'Séries/lados realizados'} unit={trainingMetric==='frequency'?'sessões':'séries/lados'}/></>}
@@ -88,7 +88,7 @@ function Period(p:Props&{days:EvolutionPeriod}){
   </section>
   <section aria-label="Evolução das avaliações"><h2>Avaliações</h2>
    <div role="status">{assessment.status==='loading'?<p>A consultar avaliações…</p>:assessment.status==='unavailable'?<p>Evolução de avaliações indisponível.</p>:<>
-    <p>{assessment.value.loadedCount} avaliações publicadas carregadas no período.</p>
+    <p>{assessment.value.loadedCount} {assessment.value.loadedCount===1?'avaliação publicada carregada':'avaliações publicadas carregadas'} no período.</p>
     {assessment.value.limited&&<p>Primeira página de avaliações; poderão existir mais registos.</p>}
     {assessment.value.omittedDays>0&&<p>{assessment.value.omittedDays} dias omitidos do gráfico por ambiguidade ou limite da página.</p>}
    </>}</div>
