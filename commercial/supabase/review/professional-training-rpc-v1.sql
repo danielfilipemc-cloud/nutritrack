@@ -92,6 +92,7 @@ declare actor uuid;receipt jsonb;draft jsonb;
 begin
  perform 1 from public.organizations where id=p_org for update;
  actor:=app_private.professional_training_actor_v1(p_org,p_client,p_expected_user,true);
+ if p_op='withdraw' and p_body is null then p_body:='null'::jsonb;end if;
  if p_op is null or p_op not in ('save-draft','publish','withdraw','review') or p_plan is null or p_plan='00000000-0000-0000-0000-000000000000'::uuid or p_request is null or p_request='00000000-0000-0000-0000-000000000000'::uuid or p_body is null or octet_length(p_body::text)>524288 then raise exception using errcode='22023',message='Invalid professional command';end if;
  if p_op='save-draft' and not app_private.training_plan_valid_v1(p_body,p_org,p_client,p_plan) then raise exception using errcode='22023',message='Invalid plan structure';end if;
  if p_op='publish' then
@@ -100,6 +101,7 @@ begin
   select v.body into draft from app_private.training_heads_v1 h join app_private.training_versions_v1 v on (v.organization_id,v.client_id,v.plan_id,v.revision)=(h.organization_id,h.client_id,h.plan_id,h.draft_revision) where h.organization_id=p_org and h.client_id=p_client and h.plan_id=p_plan;
   if not app_private.training_plan_valid_v1(draft,p_org,p_client,p_plan) then raise exception using errcode='22023',message='Invalid saved draft';end if;
  end if;
+ if p_op='withdraw' and p_body<>'null'::jsonb then raise exception using errcode='22023',message='Invalid withdrawal';end if;
  if p_op='review' and (not app_private.training_exact_keys_v1(p_body,array['executionId','feedback']) or not app_private.training_uuid_v1(p_body->'executionId') or (p_body->'feedback'<>'null'::jsonb and not app_private.training_text_v1(p_body->'feedback',1,500))) then raise exception using errcode='22023',message='Invalid feedback';end if;
  receipt:=app_private.training_write_v1(p_org,p_client,actor,p_request,p_plan,p_op,p_expected,p_body);
  perform app_private.professional_training_actor_v1(p_org,p_client,p_expected_user,true);
