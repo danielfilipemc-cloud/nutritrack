@@ -218,3 +218,49 @@ test('professional assessment RPC binds current parent, recent MFA and independe
   await login(f,2,0);await assert.rejects(list());await assert.rejects(save());
  }finally{await f.db.close();}
 });
+
+test('explicit sharing publishes selected current fields only, binds recipient, hides edits and supports withdrawal/replay',async()=>{
+ const {parseSharedResults}=await import('../lib/student-sharing');
+ const f=await fixture(),scope={organizationId:id(10),clientId:id(100)},today=businessToday(),assessment=id(9950),staff=[id(10),id(100),id(2)],student=[id(10),id(100),id(4)];
+ const rpc=async(name:string,args:unknown[]=[],p:unknown[]=staff)=>(await f.db.query<{x:any}>('select '+name+'('+[...p,...args].map((_,i)=>'$'+(i+1)).join(',')+') x',[...p,...args])).rows[0].x;
+ const publish=(kind:string,source:string,expected:number,sourceRevision:number,contextRevision:number|null,fields:string[],active:boolean,request:number,p=staff)=>rpc('aura_share_staff_save_v1',[kind,source,expected,sourceRevision,contextRevision,fields,active,id(request)],p);
+ const pupil=()=>rpc('aura_student_shared_results_v1',[],student);
+ const protocol={device:'Synthetic equipment',protocol:'Synthetic internal protocol',conditions:'followed'};
+ const body={contractVersion:1,scope,assessmentId:assessment,assessmentRevision:1,day:today,values:{weight_kg:80,height_cm:175,waist_cm:90},methods:{weight_kg:null,height_cm:null,waist_cm:null},composition:{...protocol,method:'bia',bodyFatPct:24.5,fatMassKg:19.6,fatFreeMassKg:60.4,leanSoftTissueKg:null},revision:1};
+ try{
+  await f.db.exec("reset role;select set_config('request.jwt.claim.sub','',false);select set_config('request.jwt.claims','{}',false);");
+  for(const name of ['training-native-v1.sql','recovery-personal-v1.sql','student-training-recovery-rpc-v1.sql','assessment-context-v1.sql','professional-assessment-rpc-v1.sql','student-goals-composition-sharing-v1.sql'])await f.db.exec('begin;'+await readFile(new URL('../supabase/review/'+name,import.meta.url),'utf8')+'commit;');
+  await f.db.exec(`insert into public.client_assignments values('${id(10)}','${id(100)}','${id(2)}') on conflict do nothing;
+  insert into public.staff_capabilities values('${id(10)}','${id(2)}','assessments',true),('${id(10)}','${id(2)}','followup',true) on conflict(organization_id,user_id,module) do update set can_write=excluded.can_write;
+  insert into auth.mfa_factors(user_id,status,factor_type) values('${id(2)}','verified','totp');
+  insert into public.assessments(id,organization_id,client_id,recorded_by,assessed_on,weight_kg,height_cm,waist_cm,student_visible) values('${assessment}','${id(10)}','${id(100)}','${id(2)}','${today}',80,175,90,true);`);
+  await login(f,2,0);
+  const goal=(await f.db.query<{x:string}>('select aura_objective_save($1,$2,null,$3,$4,$5,0) x',[id(10),id(100),'Synthetic shared objective','active',today])).rows[0].x;
+  await rpc('aura_professional_assessment_save_v1',[assessment,id(9951),0,JSON.stringify(body)]);
+  await login(f);assert.deepEqual(await pupil(),[]);await assert.rejects(rpc('aura_share_staff_list_v1',['goal'],student));
+  await login(f,2,0);
+  await assert.rejects(publish('composition',assessment,0,1,1,['device'],true,9952));
+  await assert.rejects(publish('composition',assessment,0,1,1,['leanSoftTissueKg'],true,9952));
+  assert.equal((await publish('goal',goal,0,1,null,[],true,9953)).revision,1);
+  assert.equal((await publish('composition',assessment,0,1,1,['bodyFatPct'],true,9952)).revision,1);
+  assert.equal((await publish('composition',assessment,0,1,1,['bodyFatPct'],true,9952)).replayed,true);
+  await assert.rejects(publish('composition',assessment,0,1,1,['fatMassKg'],true,9952));
+  await login(f);const results=parseSharedResults(await pupil(),today);
+  assert.deepEqual(results,[{kind:'composition',sourceId:assessment,revision:1,data:{day:today,method:'bia',bodyFatPct:24.5}},{kind:'goal',sourceId:goal,revision:1,data:{title:'Synthetic shared objective',state:'active'}}]);
+  await login(f,8);await assert.rejects(pupil());assert.deepEqual(await rpc('aura_student_shared_results_v1',[],[id(10),id(101),id(8)]),[]);
+  await login(f,2,0);await f.db.query('select aura_objective_save($1,$2,$3,$4,$5,$6,1)',[id(10),id(100),goal,'Synthetic changed objective','active',today]);
+  await rpc('aura_professional_assessment_save_v1',[assessment,id(9954),1,JSON.stringify({...body,revision:2})]);
+  await login(f);assert.deepEqual(await pupil(),[]);
+  await login(f,2,0);await assert.rejects(publish('goal',goal,1,1,null,[],true,9955));
+  await publish('goal',goal,1,2,null,['due_on'],true,9955);
+  await publish('composition',assessment,1,1,2,['fatMassKg'],true,9956);
+  await login(f);assert.equal(parseSharedResults(await pupil(),today).length,2);
+  await login(f,2,0);await publish('composition',assessment,2,1,2,[],false,9957);
+  await login(f);assert.deepEqual(await pupil(),[{kind:'goal',sourceId:goal,revision:2,data:{title:'Synthetic changed objective',state:'active',due_on:today}}]);
+  await f.db.exec(`reset role;update client_users set revoked_at=now() where user_id='${id(4)}';`);
+  await login(f);await assert.rejects(pupil());
+  await f.db.exec(`reset role;update client_users set revoked_at=null,linked_at=linked_at+interval '1 second' where user_id='${id(4)}';`);
+  await login(f);assert.deepEqual(await pupil(),[]);
+  await assert.rejects(f.db.query('select * from app_private.student_share_events_v1'));
+ }finally{await f.db.close();}
+});
