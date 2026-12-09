@@ -7,6 +7,8 @@ import {personalFixture,personalCommand} from '../../tests/nutrition-personal-fi
 import {foundationFixture,id} from '../../tests/foundation-fixture';
 import {prepareTrainingWrite} from '../../lib/training-write';
 import {parseTrainingRead} from '../../lib/training-read';
+import {readFixtureNutritionRange} from './nutrition-range';
+import type {EvolutionPeriod} from '../../lib/personal-evolution';
 import {parseRecoveryDay} from '../../lib/recovery-contract';
 const require=createRequire(import.meta.url),tsxRequire=createRequire(require.resolve('tsx'));
 const {build}=tsxRequire('esbuild') as {build:(options:Record<string,unknown>)=>Promise<{outputFiles:{text:string}[]}>};
@@ -55,8 +57,8 @@ async function main(){
    if(url.pathname==='/fixture/nutrition/range'){
     const days=Number(url.searchParams.get('days'));
     if(req.method!=='GET'||![7,30,90].includes(days)||[...url.searchParams.keys()].length!==1){json(403,{});return;}
-    // Bounded single-statement rehearsal, fixed actor; reuse the existing own-account RPC for every civil day.
-    const rows=(await nutrition.db.query('select ($3::date-i)::text day,aura_student_nutrition_diary($1,$2,$3::date-i,null) page from generate_series(0,$4::int-1) i order by day',[scope.organizationId,scope.clientId,today,days])).rows;
+    // Fixed synthetic subject; use the tested single-day RPC for each date.
+    const rows=await readFixtureNutritionRange(today,days as EvolutionPeriod,async day=>(await nutrition.db.query<{value:unknown}>('select aura_student_nutrition_diary($1,$2,$3,null) value',[scope.organizationId,scope.clientId,day])).rows[0].value);
     json(200,rows);return;
    }
    if(url.pathname==='/fixture/nutrition/day'){
