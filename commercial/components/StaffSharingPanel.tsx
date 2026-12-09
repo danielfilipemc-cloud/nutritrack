@@ -36,12 +36,12 @@ export default function StaffSharingPanel({scope,userId,today,kind,candidates,en
   finally{running.current=false;setBusy(false);notify.current?.(pending.current!==null);}
  }
  function prepare(active:boolean){
-  if(!data?.canWrite||busy||uncertain||disabled||!selection||(!source&&active)||(!previous?.active&&!active))return;
+  if(!data?.canWrite||busy||uncertain||disabled||!selection||((!source||!data.recipient)&&active)||(!previous?.active&&!active))return;
   if(active&&data.hasMore&&!previous){setMessage('Lista incompleta; não é possível determinar a revisão inicial.');return;}
   if(active&&kind==='composition'&&!fields.length)return;
   if(!window.confirm(active?'Disponibilizar exclusivamente os campos selecionados desta versão à conta associada?':'Retirar esta partilha? O histórico interno permanece.'))return;
   const ref=active?source!:previous!;
-  void transmit({sourceId:selection,expected:previous?.revision??0,sourceRevision:ref.sourceRevision,contextRevision:ref.contextRevision,fields:active?fields:[],active,requestId:crypto.randomUUID()});
+  void transmit({sourceId:selection,expected:previous?.revision??0,sourceRevision:ref.sourceRevision,contextRevision:ref.contextRevision,fields:active?fields:[],active,recipient:active?data.recipient:null,requestId:crypto.randomUUID()});
  }
  function label(x:ShareField){return x==='due_on'?'Prazo':compositionFields[x];}
  return <section className="panel" aria-label={kind==='goal'?'Partilha de objetivos':'Partilha de composição corporal'}>
@@ -51,8 +51,8 @@ export default function StaffSharingPanel({scope,userId,today,kind,candidates,en
   {data?<><label>Registo a partilhar<select value={selection} disabled={busy||uncertain||disabled} onChange={e=>{setSelection(e.target.value);setFields([]);}}><option value="">Escolher registo</option>{candidates.map(x=><option key={x.id} value={x.id}>{x.label}</option>)}{data.items.filter(x=>!candidates.some(c=>c.id===x.sourceId)).map(x=><option key={x.sourceId} value={x.sourceId}>Partilha anterior · {x.sourceId.slice(-6)}</option>)}</select></label>
   {selection&&<><p>{previous?previous.visible?'Versão disponível ao aluno.':previous.active?'Versão já indisponível; confirma antes de publicar novamente.':'Partilha retirada.':'Sem partilha nesta lista.'}</p>{previous?.active&&<p>Campos anteriormente autorizados: {previous.fields.map(label).join(', ')||'Título e estado'}</p>}
   {source&&data.canWrite&&<fieldset disabled={busy||uncertain||disabled}><legend>Campos a disponibilizar</legend>{source.fields.map(f=><label key={f}><input type="checkbox" checked={fields.includes(f)} onChange={e=>setFields(old=>e.target.checked?[...old,f]:old.filter(x=>x!==f))}/>{label(f)}</label>)}</fieldset>}
-  {data.canWrite&&<div className="aura-quick-actions"><button type="button" disabled={busy||uncertain||disabled||!source||kind==='composition'&&!fields.length||data.hasMore&&!previous} onClick={()=>prepare(true)}>Publicar versão selecionada</button><button type="button" className="outline" disabled={busy||uncertain||disabled||!previous?.active} onClick={()=>prepare(false)}>Retirar partilha</button></div>}</>}
-  {data.hasMore&&<p>Lista limitada a 100 partilhas. Novas partilhas bloqueadas quando não é conhecida a revisão anterior.</p>}</>:<p>Partilhas por confirmar.</p>}
+  {data.canWrite&&<div className="aura-quick-actions"><button type="button" disabled={busy||uncertain||disabled||!source||kind==='composition'&&!fields.length||data.hasMore&&!previous||!data.recipient} onClick={()=>prepare(true)}>Publicar versão selecionada</button><button type="button" className="outline" disabled={busy||uncertain||disabled||!previous?.active} onClick={()=>prepare(false)}>Retirar partilha</button></div>}</>}
+  {data.canWrite&&!data.recipient&&<p>Não existe conta de aluno elegível para nova publicação. Podes retirar uma partilha anterior.</p>}{data.hasMore&&<p>Lista limitada a 100 partilhas. Novas partilhas bloqueadas quando não é conhecida a revisão anterior.</p>}</>:<p>Partilhas por confirmar.</p>}
   <p role="status">{message}</p>
  </section>;
 }
