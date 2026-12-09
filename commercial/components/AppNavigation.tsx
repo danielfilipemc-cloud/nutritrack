@@ -4,9 +4,9 @@ import {usePathname} from "next/navigation";
 import {useEffect,useRef} from "react";
 import AuraBrand from './AuraBrand';
 import AuraIcon,{type AuraIconName} from './AuraIcon';
-const icons:Record<string,AuraIconName>={'/':'overview','/alunos':'students','/agenda':'calendar','/avaliacoes':'assessment','/evolucao':'evolution','/equipa':'team','/marca':'brand','/definicoes':'settings'};
+const icons:Record<string,AuraIconName>={'/':'overview','/360':'overview','/alunos':'students','/agenda':'calendar','/avaliacoes':'assessment','/evolucao':'evolution','/equipa':'team','/marca':'brand','/definicoes':'settings'};
 const groups = [
- {name:"Operação",links:[["/","Visão geral"],["/alunos","Alunos"],["/agenda","Agenda"]]},
+ {name:"Operação",links:[["/","Visão geral"],...(process.env.NEXT_PUBLIC_AURA_PROFESSIONAL_360==='1'&&process.env.NEXT_PUBLIC_AURA_PRIVATE_PORTAL!=='1'?[["/360","AURA 360"]]:[]),["/alunos","Alunos"],["/agenda","Agenda"]]},
  {name:"Acompanhamento",links:[["/avaliacoes","Avaliações"],["/evolucao","Evolução"]]},
  {name:"Estabelecimento",links:[["/equipa","Equipa e convites"],["/marca","A tua marca"],["/definicoes","Definições"]]},
 ];
