@@ -35,3 +35,20 @@ test('assessment picker cannot silently discard a draft when deselecting the stu
  await fixture(page);await page.goto('/avaliacoes?org='+A+'&aluno='+C);await page.getByLabel('Peso (kg)',{exact:true}).fill('76.25');
  page.once('dialog',d=>d.dismiss());await page.getByRole('combobox',{name:'Aluno',exact:true}).selectOption('');await expect(page.getByRole('combobox',{name:'Aluno',exact:true})).toHaveValue(C);await expect(page.getByLabel('Peso (kg)',{exact:true})).toHaveValue('76.25');
 });
+
+test('assessment indicators use only current input, explicit adult confirmation and no save',async({page})=>{
+ await page.setViewportSize({width:320,height:900});await fixture(page);let writes=0;await page.route('**/rpc/aura_assessment_create',async r=>{writes++;await r.abort('failed');});await page.goto(profile('assessments'));
+ const form=page.locator('form.aura-measurement-form');
+ await form.getByLabel('Peso (kg)',{exact:true}).fill('80');await form.getByLabel('Cintura (cm)',{exact:true}).fill('90');
+ await form.getByText('Indicadores antropométricos (opcional)',{exact:true}).click();
+ await expect(form.getByText('IMC',{exact:true})).toHaveCount(0);
+ await form.getByRole('checkbox',{name:/Confirmo que estou/}).check();
+ await expect(form.getByText('Introduz altura e peso ou cintura válidos neste mesmo registo.')).toBeVisible();
+ await form.getByLabel('Altura (cm)',{exact:true}).fill('180');
+ await expect(form.getByText('24,69 kg/m²',{exact:true})).toBeVisible();
+ await expect(form.getByText('0,5',{exact:true})).toBeVisible();
+ await form.getByLabel('Altura (cm)',{exact:true}).fill('');
+ await expect(form.getByText('24,69 kg/m²',{exact:true})).toHaveCount(0);
+ expect(writes).toBe(0);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2)).toBe(true);
+});

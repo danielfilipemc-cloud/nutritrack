@@ -55,3 +55,23 @@ test('native training editors exercise real synthetic SQL draft publication exec
  expect(await pupil.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2)).toBe(true);
  await pupil.close();
 });
+
+test('method-aware assessment review uses genuine synthetic storage and never completes an objective',async({page})=>{
+ await page.setViewportSize({width:320,height:900});await page.goto('/assessment/professional');
+ const selector=page.getByLabel('Avaliação para documentar'),workspace=page.getByRole('region',{name:'Método de avaliação'}),review=page.getByRole('region',{name:'Revisão longitudinal'});
+ for(const [suffix,percentage] of [['991','25'],['990','24,5']]){
+  await selector.selectOption('00000000-0000-0000-0000-000000000'+suffix);
+  await expect(workspace).toContainText('Versão do contexto: 0');
+  const weight=workspace.getByRole('group',{name:'Peso',exact:true});
+  await weight.getByLabel('Método',{exact:true}).selectOption('scale');await weight.getByLabel('Equipamento (modelo ou código interno)').fill('Balança A');await weight.getByLabel('Protocolo e versão').fill('P1');await weight.getByLabel('Condições de medição').selectOption('followed');
+  const comp=workspace.getByRole('group',{name:'Composição corporal · resultado de relatório existente',exact:true});
+  await comp.getByLabel('Método do relatório').selectOption('bia');await comp.getByLabel('Equipamento (modelo ou código interno)').fill('BIA A');await comp.getByLabel('Protocolo e versão').fill('P1');await comp.getByLabel('Condições de medição').selectOption('followed');await comp.getByLabel('Gordura corporal reportada (%)').fill(percentage);
+  page.once('dialog',d=>d.accept());await workspace.getByRole('button',{name:'Validar contexto'}).click();await expect(workspace).toContainText('Contexto confirmado.');await expect(workspace).toContainText('Versão do contexto: 1');await expect(selector).toBeEnabled();
+ }
+ await review.getByLabel('Referência inicial').selectOption('00000000-0000-0000-0000-000000000991:1:1');await review.getByLabel('Avaliação posterior').selectOption('00000000-0000-0000-0000-000000000990:1:1');
+ await expect(review).toContainText('Diferença registada: -2 kg');await review.getByLabel('Indicador da comparação').selectOption('bodyFatPct');await expect(review).toContainText('Diferença registada: -0,5 p.p.');
+ await review.getByText('Rever um objetivo de acompanhamento',{exact:true}).click();await review.getByLabel('Objetivo atual').selectOption('00000000-0000-0000-0000-000000000992:1');await review.getByLabel(/Valor de referência/).fill('25');
+ await expect(review).toContainText('O objetivo permanece em curso.');
+ await page.reload();await expect(page.getByRole('region',{name:'Revisão longitudinal'})).toBeVisible();await page.getByText('Rever um objetivo de acompanhamento',{exact:true}).click();await expect(page.getByLabel('Objetivo atual').locator('option')).toHaveCount(2);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2)).toBe(true);
+});
