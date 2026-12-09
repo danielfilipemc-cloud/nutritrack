@@ -56,14 +56,15 @@ begin
 end;$fn$;
 create function app_private.share_staff_list_v1(p_org uuid,p_client uuid,p_user uuid,p_kind text)
 returns jsonb language plpgsql security definer set search_path='' as $fn$
-declare actor uuid:=app_private.share_staff_actor_v1(p_org,p_client,p_user,p_kind,false);result jsonb;writable boolean:=false;
+declare actor uuid:=app_private.share_staff_actor_v1(p_org,p_client,p_user,p_kind,false);result jsonb;writable boolean:=false;recipient jsonb;
 begin
  begin perform app_private.share_staff_actor_v1(p_org,p_client,p_user,p_kind,true);writable:=true;exception when insufficient_privilege then writable:=false;end;
+ if writable then select jsonb_build_object('userId',l.user_id,'linkedAt',l.linked_at) into recipient from public.client_users l join auth.users u on u.id=l.user_id where l.organization_id=p_org and l.client_id=p_client and l.revoked_at is null and u.email_confirmed_at is not null and (u.banned_until is null or u.banned_until<=statement_timestamp());end if;
  select coalesce(jsonb_agg(jsonb_build_object('sourceId',e.source_id,'revision',e.revision,'sourceRevision',e.source_revision,'contextRevision',e.context_revision,'fields',e.fields,'active',e.active,'visible',app_private.share_projection_v1(e) is not null) order by e.source_id),'[]'::jsonb) into result
  from (select distinct on(source_id) s.* from app_private.student_share_events_v1 s where organization_id=p_org and client_id=p_client and kind=p_kind order by source_id,revision desc limit 101) e;
- return jsonb_build_object('items',case when jsonb_array_length(result)>100 then result-100 else result end,'hasMore',jsonb_array_length(result)>100,'canWrite',writable);
+ return jsonb_build_object('items',case when jsonb_array_length(result)>100 then result-100 else result end,'hasMore',jsonb_array_length(result)>100,'canWrite',writable,'recipient',recipient);
 end;$fn$;
-create function app_private.share_staff_save_v1(p_org uuid,p_client uuid,p_user uuid,p_kind text,p_source uuid,p_expected integer,p_source_revision bigint,p_context_revision integer,p_fields text[],p_active boolean,p_request uuid)
+create function app_private.share_staff_save_v1(p_org uuid,p_client uuid,p_user uuid,p_kind text,p_source uuid,p_expected integer,p_source_revision bigint,p_context_revision integer,p_fields text[],p_active boolean,p_request uuid,p_recipient uuid,p_linked_at timestamptz)
 returns jsonb language plpgsql security definer set search_path='' set lock_timeout='5s' as $fn$
 declare actor uuid;old app_private.student_share_events_v1%rowtype;e app_private.student_share_events_v1%rowtype;link public.client_users%rowtype;fingerprint text;
 begin
@@ -72,9 +73,9 @@ begin
  if p_source is null or p_request is null or p_request='00000000-0000-0000-0000-000000000000'::uuid or p_expected is null or p_expected not between 0 and 999999 or p_source_revision is null or p_source_revision<1 or p_active is null or p_fields is null or cardinality(p_fields)>4 or array_position(p_fields,null) is not null or cardinality(p_fields)<>(select count(distinct x) from unnest(p_fields) x)
  or (p_kind='goal' and (p_context_revision is not null or not p_fields <@ array['due_on']))
  or (p_kind='composition' and (p_context_revision is null or p_context_revision<1 or not p_fields <@ array['bodyFatPct','fatMassKg','fatFreeMassKg','leanSoftTissueKg']))
- or (p_active and p_kind='composition' and cardinality(p_fields)=0) or (not p_active and cardinality(p_fields)<>0) then raise exception using errcode='22023',message='Invalid share command';end if;
+ or (p_active and p_kind='composition' and cardinality(p_fields)=0) or (p_active and (p_recipient is null or p_linked_at is null)) or (not p_active and (cardinality(p_fields)<>0 or p_recipient is not null or p_linked_at is not null)) then raise exception using errcode='22023',message='Invalid share command';end if;
  perform pg_advisory_xact_lock(hashtextextended('student-share:'||p_request::text,0));
- fingerprint:=encode(sha256(convert_to(jsonb_build_array(p_org,p_client,actor,p_kind,p_source,p_expected,p_source_revision,p_context_revision,p_fields,p_active)::text,'UTF8')),'hex');
+ fingerprint:=encode(sha256(convert_to(jsonb_build_array(p_org,p_client,actor,p_kind,p_source,p_expected,p_source_revision,p_context_revision,p_fields,p_active,p_recipient,p_linked_at)::text,'UTF8')),'hex');
  select * into old from app_private.student_share_events_v1 where request_id=p_request;
  if found then
  if old.digest<>fingerprint then raise exception using errcode='PT409',message='Request conflict';end if;
@@ -84,7 +85,7 @@ begin
  if coalesce(old.revision,0)<>p_expected then raise exception using errcode='PT409',message='Share revision conflict';end if;
  if p_active then
  select l.* into link from public.client_users l join auth.users u on u.id=l.user_id where l.organization_id=p_org and l.client_id=p_client and l.revoked_at is null and u.email_confirmed_at is not null and (u.banned_until is null or u.banned_until<=statement_timestamp());
- if not found then raise exception using errcode='42501',message='Recipient unavailable';end if;
+ if not found or link.user_id is distinct from p_recipient or link.linked_at is distinct from p_linked_at then raise exception using errcode='PT409',message='Recipient changed';end if;
  else
  if old.revision is null or not old.active or old.source_revision<>p_source_revision or old.context_revision is distinct from p_context_revision then raise exception using errcode='PT409',message='Share unavailable';end if;
  link.user_id:=old.recipient;link.linked_at:=old.linked_at;
@@ -106,18 +107,18 @@ begin
  return result;
 end;$fn$;
 create function public.aura_share_staff_list_v1(p_org uuid,p_client uuid,p_user uuid,p_kind text) returns jsonb language sql security invoker set search_path='' as $fn$select app_private.share_staff_list_v1(p_org,p_client,p_user,p_kind);$fn$;
-create function public.aura_share_staff_save_v1(p_org uuid,p_client uuid,p_user uuid,p_kind text,p_source uuid,p_expected integer,p_source_revision bigint,p_context_revision integer,p_fields text[],p_active boolean,p_request uuid) returns jsonb language sql security invoker set search_path='' as $fn$select app_private.share_staff_save_v1(p_org,p_client,p_user,p_kind,p_source,p_expected,p_source_revision,p_context_revision,p_fields,p_active,p_request);$fn$;
+create function public.aura_share_staff_save_v1(p_org uuid,p_client uuid,p_user uuid,p_kind text,p_source uuid,p_expected integer,p_source_revision bigint,p_context_revision integer,p_fields text[],p_active boolean,p_request uuid,p_recipient uuid,p_linked_at timestamptz) returns jsonb language sql security invoker set search_path='' as $fn$select app_private.share_staff_save_v1(p_org,p_client,p_user,p_kind,p_source,p_expected,p_source_revision,p_context_revision,p_fields,p_active,p_request,p_recipient,p_linked_at);$fn$;
 create function public.aura_student_shared_results_v1(p_org uuid,p_client uuid,p_user uuid) returns jsonb language sql stable security invoker set search_path='' as $fn$select app_private.student_shared_results_v1(p_org,p_client,p_user);$fn$;
 revoke all on function app_private.share_staff_actor_v1(uuid,uuid,uuid,text,boolean),app_private.share_projection_v1(app_private.student_share_events_v1) from public,anon,authenticated;
 revoke all on function app_private.share_staff_list_v1(uuid,uuid,uuid,text),
  public.aura_share_staff_list_v1(uuid,uuid,uuid,text),
- app_private.share_staff_save_v1(uuid,uuid,uuid,text,uuid,integer,bigint,integer,text[],boolean,uuid),
- public.aura_share_staff_save_v1(uuid,uuid,uuid,text,uuid,integer,bigint,integer,text[],boolean,uuid),
+ app_private.share_staff_save_v1(uuid,uuid,uuid,text,uuid,integer,bigint,integer,text[],boolean,uuid,uuid,timestamptz),
+ public.aura_share_staff_save_v1(uuid,uuid,uuid,text,uuid,integer,bigint,integer,text[],boolean,uuid,uuid,timestamptz),
  app_private.student_shared_results_v1(uuid,uuid,uuid),
  public.aura_student_shared_results_v1(uuid,uuid,uuid) from public,anon,authenticated;
 grant execute on function app_private.share_staff_list_v1(uuid,uuid,uuid,text),
  public.aura_share_staff_list_v1(uuid,uuid,uuid,text),
- app_private.share_staff_save_v1(uuid,uuid,uuid,text,uuid,integer,bigint,integer,text[],boolean,uuid),
- public.aura_share_staff_save_v1(uuid,uuid,uuid,text,uuid,integer,bigint,integer,text[],boolean,uuid),
+ app_private.share_staff_save_v1(uuid,uuid,uuid,text,uuid,integer,bigint,integer,text[],boolean,uuid,uuid,timestamptz),
+ public.aura_share_staff_save_v1(uuid,uuid,uuid,text,uuid,integer,bigint,integer,text[],boolean,uuid,uuid,timestamptz),
  app_private.student_shared_results_v1(uuid,uuid,uuid),
  public.aura_student_shared_results_v1(uuid,uuid,uuid) to authenticated;
