@@ -181,3 +181,40 @@ test('training access owner grants read/write/revokes with MFA and assignment re
   await f.db.exec('reset role;set role anon');await assert.rejects(read());
  }finally{await f.db.close();}
 });
+
+test('professional assessment RPC binds current parent, recent MFA and independent goals without student disclosure',async()=>{
+ const {parseProfessionalAssessmentList}=await import('../lib/professional-assessment-port');
+ const f=await fixture(),scope={organizationId:id(10),clientId:id(100)},today=businessToday(),assessment=id(9930),params=[scope.organizationId,scope.clientId,id(2)];
+ const rpc=async(name:string,args:unknown[]=[],p:unknown[]=params)=>(await f.db.query<{x:any}>('select '+name+'('+[...p,...args].map((_,i)=>'$'+(i+1)).join(',')+') x',[...p,...args])).rows[0].x;
+ const list=(p=params)=>rpc('aura_professional_assessment_list_v1',[],p),read=()=>rpc('aura_professional_assessment_read_v1',[assessment]);
+ const protocol={device:'Synthetic scale',protocol:'Synthetic protocol',conditions:'followed'};
+ const context={contractVersion:1,scope,assessmentId:assessment,assessmentRevision:1,day:today,values:{weight_kg:80,height_cm:175,waist_cm:90},methods:{weight_kg:{...protocol,method:'scale'},height_cm:null,waist_cm:null},composition:{...protocol,method:'bia',bodyFatPct:24.5,fatMassKg:null,fatFreeMassKg:null,leanSoftTissueKg:null},revision:1};
+ const save=(b:unknown=context,request=id(9931),expected=0,p=params)=>rpc('aura_professional_assessment_save_v1',[assessment,request,expected,JSON.stringify(b)],p);
+ try{
+  await f.db.exec("reset role;select set_config('request.jwt.claim.sub','',false);select set_config('request.jwt.claims','{}',false);");
+  for(const name of ['assessment-context-v1.sql','professional-assessment-rpc-v1.sql'])await f.db.exec('begin;'+await readFile(new URL('../supabase/review/'+name,import.meta.url),'utf8')+'commit;');
+  await f.db.exec(`insert into public.client_assignments values('${id(10)}','${id(100)}','${id(2)}'),('${id(10)}','${id(100)}','${id(7)}') on conflict do nothing;
+  insert into public.staff_capabilities values('${id(10)}','${id(2)}','assessments',true),('${id(10)}','${id(7)}','assessments',false) on conflict(organization_id,user_id,module) do update set can_write=excluded.can_write;
+  delete from public.staff_capabilities where organization_id='${id(10)}' and user_id='${id(2)}' and module='followup';
+  insert into auth.mfa_factors(user_id,status,factor_type) values('${id(2)}','verified','totp'),('${id(7)}','verified','totp');
+  insert into public.assessments(id,organization_id,client_id,recorded_by,assessed_on,weight_kg,height_cm,waist_cm,student_visible) values('${assessment}','${id(10)}','${id(100)}','${id(2)}','${today}',80,175,90,true);`);
+  await login(f,2,86400);await assert.rejects(list());await login(f,2,0);
+  const initial=parseProfessionalAssessmentList(await list(),scope,today);assert.equal(initial.items.length,1);assert.equal(initial.items[0].context,null);assert.equal(initial.goals,undefined);assert.equal(initial.canWrite,true);
+  await assert.rejects(save({...context,values:{...context.values,weight_kg:81}}));
+  await assert.rejects(save({...context,composition:{...context.composition,leanSoftTissueKg:50}}));
+  assert.equal((await save()).revision,1);assert.equal((await save()).replayed,true);assert.equal((await read()).context.composition.bodyFatPct,24.5);
+  await assert.rejects(save({...context,composition:null}));
+  await login(f,7,0);const ro=[id(10),id(100),id(7)];assert.equal((await list(ro)).canWrite,false);await assert.rejects(save(context,id(9932),0,ro));
+  await login(f,4,0);await assert.rejects(list([id(10),id(100),id(4)]));
+  const pupil=(await f.db.query('select * from aura_student_assessments($1,$2,0)',[id(10),id(100)])).rows;
+  assert.equal(pupil.length,1);assert.deepEqual(Object.keys(pupil[0]).sort(),['id','assessed_on','weight_kg','height_cm','waist_cm'].sort());
+  await f.db.exec(`reset role;insert into public.staff_capabilities values('${id(10)}','${id(2)}','followup',true) on conflict do nothing;`);
+  await login(f,2,0);assert.deepEqual((await list()).goals,[]);
+  await f.db.query('select aura_objective_save($1,$2,null,$3,$4,null,0)',[id(10),id(100),'Synthetic reference','active']);
+  const withGoal=parseProfessionalAssessmentList(await list(),scope,today);assert.equal(withGoal.goals?.length,1);assert.equal(withGoal.goals?.[0].title,'Synthetic reference');
+  await f.db.query('select aura_assessment_correct($1,$2,1,$3,79,175,90,$4)',[id(10),assessment,today,'Synthetic correction']);
+  await assert.rejects(read());const corrected=parseProfessionalAssessmentList(await list(),scope,today);assert.equal(corrected.items.length,1);assert.equal(corrected.items[0].context,null);
+  await f.db.exec(`reset role;delete from public.client_assignments where organization_id='${id(10)}' and client_id='${id(100)}' and user_id='${id(2)}';`);
+  await login(f,2,0);await assert.rejects(list());await assert.rejects(save());
+ }finally{await f.db.close();}
+});
