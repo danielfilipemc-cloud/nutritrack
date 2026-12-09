@@ -5,6 +5,7 @@ import {foundationFixture,id} from './foundation-fixture';
 import {trainingCatalogVersion} from '../lib/training-catalog';
 import {parseTrainingPlan,trainingSlots,summarizeTraining} from '../lib/training-contract';
 import {prepareTrainingWrite,type TrainingWriteV1} from '../lib/training-write';
+import {parseTrainingRead} from '../lib/training-read';
 const scope={organizationId:id(10),clientId:id(100)},planId=id(500),sessionId=id(501),today='2026-12-09';
 function draft(revision=1){return parseTrainingPlan({contractVersion:1,catalogVersion:trainingCatalogVersion,scope,planId,revision,title:'Plano fictício '+revision,from:'2000-01-01',to:'2100-12-31',sessions:[{id:sessionId,title:'Treino A',blocks:[{id:id(502),title:'Exercício',kind:'single',rounds:2,restSeconds:90,items:[{id:id(503),exerciseId:'biceps',mode:'reps',counting:'per-side',target:{min:8,max:12},loadKg:5,rir:2}]}]}]});}
 function execution(requestId:string,p=draft()){return {contractVersion:1,scope,requestId,planId,planRevision:p.revision,sessionId,performedOn:today,outcome:'partial',note:'Nota fictícia do aluno',results:trainingSlots(p.sessions[0]).map((s,i)=>({...s,status:i===3?'not-recorded':'performed',amount:i===3?null:8,loadKg:i===3?null:5,rir:i===3?null:2}))};}
@@ -43,8 +44,9 @@ test('local training storage: draft publication, execution, review, immutable hi
   await assert.rejects(write(4,{...record,body:{...record.body,note:'Outro'}} as TrainingWriteV1),/Request conflict/);
   const review=cmd('review',614,null,{executionId:id(613),feedback:'Feedback fictício'});
   assert.equal((await write(2,review)).reviewed,true);await assert.rejects(write(2,cmd('review',615,null,{executionId:id(613),feedback:'Substituir'})),/Training conflict/);
-  const student=await read(4,true),records=student.executions as {execution:unknown;plan:unknown;review:{feedback:string}}[];
-  assert.equal(records.length,1);assert.deepEqual(records[0].execution,record.body);assert.deepEqual(records[0].plan,draft());assert.equal(records[0].review.feedback,'Feedback fictício');
+  const student=parseTrainingRead(await read(4,true),'student',scope,planId,today),records=student.executions;
+  const professional=parseTrainingRead(await read(2,false),'professional',scope,planId,today);assert.equal(professional.audience,'professional');if(professional.audience==='professional'){assert.equal(professional.draft?.revision,2);assert.equal(professional.stateRevision,3);assert.equal(professional.canWrite,true);}
+  assert.equal(records.length,1);assert.deepEqual(records[0].execution,record.body);assert.deepEqual(records[0].plan,draft());assert.equal(records[0].review?.feedback,'Feedback fictício');
   assert.equal(summarizeTraining(records[0].execution,records[0].plan,scope,today)[0].unrecordedSlots,1);
   assert.equal((await write(2,cmd('withdraw',616,3,null))).activePublication,null);
   assert.equal((await read(4,true)).active,null);assert.equal((await write(4,record)).replayed,true);
@@ -64,4 +66,16 @@ test('local training storage: draft publication, execution, review, immutable hi
   await f.asUser(4);await assert.rejects(f.db.exec('select * from app_private.training_versions_v1'));
   await assert.rejects(read(8,true));await assert.rejects(write(2,save));
  }finally{await f.db.close();}
+});
+
+test('audience read model rejects foreign plans, staff fields in student response and inconsistent history',()=>{
+ const p=draft(),pub={publicationRevision:2,plan:p},record={...pub,execution:execution(id(633)),review:null};
+ const own={active:pub,executions:[record],hasMore:false};
+ assert.equal(parseTrainingRead(own,'student',scope,planId,today).executions.length,1);
+ for(const invalid of [{...own,draft:p},{...own,active:{...pub,plan:{...p,scope:{...scope,clientId:id(101)}}}},{...own,executions:[record,record]},{...own,executions:[{...record,plan:{...p,title:'Divergência'}}]},{...own,executions:[{...record,publicationRevision:3}]},{...own,hasMore:true}])assert.throws(()=>parseTrainingRead(invalid,'student',scope,planId,today));
+ const professional={...own,stateRevision:3,draft:draft(2),recipientUserId:id(4),canWrite:true};
+ assert.equal(parseTrainingRead(professional,'professional',scope,planId,today).audience,'professional');
+ assert.throws(()=>parseTrainingRead({...professional,stateRevision:1},'professional',scope,planId,today));
+ assert.throws(()=>parseTrainingRead({...professional,recipientUserId:null},'professional',scope,planId,today));
+ assert.equal(parseTrainingRead({active:null,executions:[],hasMore:false,stateRevision:0,draft:null,recipientUserId:null,canWrite:true},'professional',scope,planId,today).active,null);
 });
