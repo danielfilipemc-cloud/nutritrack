@@ -40,8 +40,8 @@ create function app_private.professional_assessment_list_v1(p_org uuid,p_client 
 returns jsonb language plpgsql security definer set search_path='' as $fn$
 declare actor uuid:=app_private.professional_assessment_actor_v1(p_org,p_client,p_expected_user,false);items jsonb;goals jsonb;more boolean;
 begin
- select coalesce(jsonb_agg(jsonb_build_object('parent',app_private.assessment_parent_projection_v1(p),'context',app_private.assessment_context_read_v1(p_org,p_client,actor,p.id)) order by p.assessed_on desc,p.id desc),'[]'::jsonb)
- into items from (select a.* from public.assessments a where a.organization_id=p_org and a.client_id=p_client and a.superseded_at is null and a.assessed_on<=app_private.business_today() order by a.assessed_on desc,a.id desc limit 26) p;
+ select coalesce(jsonb_agg(jsonb_build_object('parent',app_private.assessment_parent_projection_v1(p.parent),'context',app_private.assessment_context_read_v1(p_org,p_client,actor,p.id)) order by p.assessed_on desc,p.id desc),'[]'::jsonb)
+ into items from (select a as parent,a.id,a.assessed_on from public.assessments a where a.organization_id=p_org and a.client_id=p_client and a.superseded_at is null and a.assessed_on<=app_private.business_today() order by a.assessed_on desc,a.id desc limit 26) p;
  more:=jsonb_array_length(items)>25;
  -- Independent Followup capability, never inferred from Assessment.
  if app_private.can_access_client(p_org,p_client,'followup',false) then
