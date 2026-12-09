@@ -41,5 +41,37 @@ test('native training editors exercise real synthetic SQL draft publication exec
  expect(await pupil.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2)).toBe(true);
  expect(await student.evaluate(el=>el.scrollWidth<=el.clientWidth+2)).toBe(true);
  expect(await staff.evaluate(el=>el.scrollWidth<=el.clientWidth+2)).toBe(true);
+ // Same synthetic student and database, independently read Training and Recovery.
+ await pupil.getByRole('link',{name:'Recuperação',exact:true}).click();
+ const recovery=pupil.getByRole('region',{name:'Recuperação pessoal'});
+ await expect(recovery.getByRole('heading',{name:/Novo registo/})).toBeVisible();
+ await expect(recovery.getByLabel('Horas',{exact:true})).toHaveValue('');
+ await recovery.screenshot({path:'.aura-integration/recovery-empty-320.png'});
+ await recovery.getByLabel('Horas',{exact:true}).fill('7');await recovery.getByLabel('Minutos adicionais').fill('30');
+ await recovery.getByRole('combobox',{name:'Fadiga percebida',exact:true}).selectOption('2');
+ pupil.once('dialog',d=>d.accept());await recovery.getByRole('button',{name:'Validar registo'}).click();
+ await expect(recovery).toContainText('Registo confirmado.');await expect(recovery).toContainText('7 h 30 min');await expect(recovery).toContainText('1/7 dias com registo');
+ await recovery.getByRole('button',{name:'Consultar contexto do treino'}).click();await expect(recovery).toContainText('1 sessão registada · 1 série/lado realizado.');
+ await expect(staff.getByRole('link',{name:'Recuperação',exact:true})).toHaveCount(0);await expect(staff).not.toContainText('7 h 30 min');
+ await recovery.getByRole('button',{name:'28 dias',exact:true}).click();await expect(recovery).toContainText('1/28 dias com registo');
+ await recovery.getByLabel('Horas',{exact:true}).fill('6');pupil.once('dialog',d=>d.dismiss());await recovery.getByRole('button',{name:'Consultar registo'}).click();await expect(recovery.getByLabel('Horas',{exact:true})).toHaveValue('6');
+ // Commit to genuine SQL, but drop the first HTTP response. The second request must be identical.
+ let committed=false,originalCommand=null,retryCommand=null;
+ const drop=async route=>{originalCommand=route.request().postDataJSON();const response=await route.fetch();committed=response.ok();await route.abort('failed');};
+ await pupil.route('**/fixture/recovery/write',drop);
+ pupil.once('dialog',d=>d.accept());await recovery.getByRole('button',{name:'Validar registo'}).click();await expect(recovery.getByRole('alert')).toContainText('Resultado por confirmar.');expect(committed).toBe(true);
+ await expect(recovery.getByRole('button',{name:'Consultar registo'})).toBeDisabled();
+ await pupil.unroute('**/fixture/recovery/write',drop);
+ const capture=async route=>{retryCommand=route.request().postDataJSON();await route.continue();};
+ await pupil.route('**/fixture/recovery/write',capture);
+ pupil.once('dialog',d=>d.accept());await recovery.getByRole('button',{name:'Repetir pedido exato'}).click();await expect(recovery).toContainText('Registo confirmado.');expect(retryCommand).toEqual(originalCommand);
+ await pupil.unroute('**/fixture/recovery/write',capture);await expect(recovery).toContainText('6 h 30 min');await expect(recovery).toContainText('1/28 dias com registo');
+ await recovery.screenshot({path:'.aura-integration/recovery-saved-320.png'});
+ await pupil.reload();await expect(recovery.getByLabel('Horas',{exact:true})).toHaveValue('6');
+ await pupil.setViewportSize({width:1440,height:1000});await recovery.screenshot({path:'.aura-integration/recovery-saved-1440.png'});await pupil.setViewportSize({width:320,height:900});
+ pupil.once('dialog',d=>d.accept());await recovery.getByRole('button',{name:'Remover registo deste dia'}).click();
+ await expect(recovery).toContainText('Remoção confirmada.');await expect(recovery).toContainText('0/7 dias com registo');await expect(recovery.getByLabel('Horas',{exact:true})).toHaveValue('');
+ expect(await recovery.evaluate(el=>el.scrollWidth<=el.clientWidth+2)).toBe(true);
+ await pupil.getByRole('link',{name:'Treino',exact:true}).click();await expect(pupil.getByRole('region',{name:'Treino nativo'})).toContainText('Feedback: Feedback fictício');
  await pupil.close();
 });

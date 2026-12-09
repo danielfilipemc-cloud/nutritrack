@@ -1,12 +1,21 @@
 import {createRoot} from 'react-dom/client';
 import TrainingWorkspace from '../../components/TrainingWorkspace';
+import RecoveryWorkspace from '../../components/RecoveryWorkspace';
+import type {RecoveryTransport} from '../../lib/recovery-session';
 import type {TrainingTransport} from '../../lib/training-session';
 const id=(n:number)=>'00000000-0000-0000-0000-'+String(n).padStart(12,'0');
-const audience=location.pathname==='/student'?'student':'professional';
+const recovery=location.pathname==='/recovery';
+const audience=location.pathname==='/student'||recovery?'student':'professional';
 const endpoint='/fixture/'+audience;
 async function request(path:string,signal:AbortSignal,command?:unknown){
  const r=await fetch(endpoint+path,{method:command?'POST':'GET',signal,headers:{'Content-Type':'application/json'},...(command?{body:JSON.stringify(command)}:{})});
  if(!r.ok)throw Error('Fixture unavailable');return r.json();
 }
 const transport:TrainingTransport={read:signal=>request('/read',signal),write:(command,signal)=>request('/write',signal,command)};
-createRoot(document.getElementById('root')!).render(<><p>Ensaio local — dados fictícios</p><TrainingWorkspace identityKey={'synthetic-'+audience} scope={{organizationId:id(10),clientId:id(100)}} planId={id(700)} audience={audience} today="2026-12-09" transport={transport} recipient={audience==='professional'?{id:id(4),label:'Aluno fictício'}:undefined}/></>);
+const scope={organizationId:id(10),clientId:id(100)};
+const recoveryPort:RecoveryTransport={
+ readDay:async(day,signal)=>{const r=await fetch('/fixture/recovery/day?day='+encodeURIComponent(day),{signal});if(!r.ok)throw Error('Fixture unavailable');return r.json();},
+ readWindow:async(day,days,signal)=>{const r=await fetch('/fixture/recovery/window?day='+encodeURIComponent(day)+'&days='+days,{signal});if(!r.ok)throw Error('Fixture unavailable');return r.json();},
+ write:async(command,signal)=>{const r=await fetch('/fixture/recovery/write',{method:'POST',signal,headers:{'Content-Type':'application/json'},body:JSON.stringify(command)});if(!r.ok)throw Error('Fixture unavailable');return r.json();}
+};
+createRoot(document.getElementById('root')!).render(<><p>Ensaio local — dados fictícios</p>{audience==='student'&&<nav aria-label="Acompanhamento pessoal"><a href="/student">Treino</a> · <a href="/recovery">Recuperação</a></nav>}{recovery?<RecoveryWorkspace identityKey="synthetic-student" scope={scope} today="2026-12-09" transport={recoveryPort} training={{planId:id(700),read:transport.read}}/>:<TrainingWorkspace identityKey={'synthetic-'+audience} scope={scope} planId={id(700)} audience={audience} today="2026-12-09" transport={transport} recipient={audience==='professional'?{id:id(4),label:'Aluno fictício'}:undefined}/>}</>);
