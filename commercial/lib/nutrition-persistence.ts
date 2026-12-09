@@ -45,11 +45,8 @@ export function createNutritionPersistence(client:NutritionRpcClient,context:{or
   async save(input:unknown){active();const command=parseNutritionCommandV1(input,today());const data=await call('aura_nutrition_meal_save',{p_command:command},true);try{return receipt(data,true);}catch{throw new NutritionPersistenceError('uncertain');}},
   async requestStatus(requestId:string){const data=await call('aura_nutrition_request_status',{p_request:uuid(requestId)});return data===null?null:receipt(data);},
   async diary(date:string,after:string|null=null){
-   if(!validDate(date))throw new TypeError('Dia inválido.');const r=object(await call('aura_nutrition_diary',{p_date:date,p_after:after===null?null:uuid(after)}),['meals','nextCursor']);
-   if(!Array.isArray(r.meals)||r.meals.length>20)return invalid();
-   const meals=r.meals.map(v=>projection(v,today()));const nextCursor=r.nextCursor===null?null:uuid(r.nextCursor);
-   if(meals.some((m,i)=>m.consumedOn!==date||(after!==null&&m.mealId<=after.toLowerCase())||(i>0&&m.mealId<=meals[i-1].mealId)) || (nextCursor!==null&&(meals.length!==20||nextCursor!==meals.at(-1)?.mealId)))return invalid();
-   return {meals,nextCursor};
+   if(!validDate(date))throw new TypeError('Dia inválido.');
+   return parseNutritionDiaryPage(await call('aura_nutrition_diary',{p_date:date,p_after:after===null?null:uuid(after)}),date,today(),after);
   },
   async history(mealId:string,before:number|null=null){
    const id=uuid(mealId);if(before!==null)revision(before);
@@ -63,4 +60,13 @@ export function createNutritionPersistence(client:NutritionRpcClient,context:{or
    return {versions,nextCursor};
   },
  };
+}
+
+/** Same strict journal projection for independently authorized read-only consumers. */
+export function parseNutritionDiaryPage(raw:unknown,date:string,today:string,after:string|null=null){
+   if(!validDate(date))throw new TypeError('Dia inválido.');const r=object(raw,['meals','nextCursor']);
+   if(!Array.isArray(r.meals)||r.meals.length>20)return invalid();
+   const meals=r.meals.map(v=>projection(v,today));const nextCursor=r.nextCursor===null?null:uuid(r.nextCursor);
+   if(meals.some((m,i)=>m.consumedOn!==date||(after!==null&&m.mealId<=after.toLowerCase())||(i>0&&m.mealId<=meals[i-1].mealId)) || (nextCursor!==null&&(meals.length!==20||nextCursor!==meals.at(-1)?.mealId)))return invalid();
+   return {meals,nextCursor};
 }
