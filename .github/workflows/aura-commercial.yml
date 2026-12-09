@@ -84,3 +84,14 @@ jobs:
           include-hidden-files: true
           if-no-files-found: warn
           retention-days: 7
+
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: aura-evolution-visual-fixtures
+          path: |
+            commercial/.aura-integration/evolution-320.png
+            commercial/.aura-integration/evolution-1440.png
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 7
