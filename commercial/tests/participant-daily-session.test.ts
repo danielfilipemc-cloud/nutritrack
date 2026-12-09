@@ -91,3 +91,23 @@ test('student module RPCs bind actor and session, deny staff/foreign/expired acc
   await f.db.exec('reset role;set role anon');await assert.rejects(recoverRead());
  }finally{await f.db.close();}
 });
+
+test('connected evolution reads own bounded diary periods and only published assessments through the identity-bound APIs',async()=>{
+ const {evolutionNutrition,evolutionAssessment}=await import('../lib/personal-evolution');
+ const f=await fixture(),today=businessToday(),args=[id(10),id(100),id(4)];
+ try{
+  await f.db.exec("reset role;select set_config('request.jwt.claim.sub','',false);select set_config('request.jwt.claims','{}',false);");
+  for(const name of ['training-native-v1.sql','recovery-personal-v1.sql','student-training-recovery-rpc-v1.sql','student-connected-reads-v1.sql'])await f.db.exec('begin;'+await readFile(new URL('../supabase/review/'+name,import.meta.url),'utf8')+'commit;');
+  await f.db.query('insert into assessments(id,organization_id,client_id,recorded_by,assessed_on,weight_kg,student_visible) values($1,$2,$3,$4,$5,80,true),($6,$2,$3,$4,$5,79,false)',[id(9890),id(10),id(100),id(2),today,id(9891)]);
+  await login(f);await call(f,'aura_student_nutrition_meal_save',[JSON.stringify(personalCommand(9892))]);
+  const range=async(days:number,p=args)=>(await f.db.query<{x:unknown}>('select aura_student_nutrition_range_v1($1,$2,$3,$4,$5) x',[...p,today,days])).rows[0].x;
+  const assess=async(p=args)=>(await f.db.query<{x:unknown}>('select aura_student_published_assessments_v1($1,$2,$3) x',p)).rows[0].x;
+  for(const days of [7,30,90] as const){const v=evolutionNutrition(await range(days),today,days);assert.equal(v.recordedDays,1);assert.equal(v.averageEnergy,101);}
+  const v=evolutionAssessment(await assess(),today,90);assert.equal(v.loadedCount,1);assert.deepEqual(v.weight,[{date:today,value:80}]);
+  await assert.rejects(range(91));await assert.rejects(range(0));await assert.rejects(range(7,[id(10),id(100),id(8)]));
+  await assert.rejects(assess([id(10),id(101),id(4)]));
+  await login(f,8);await assert.rejects(range(7));await assert.rejects(assess());
+  await f.db.exec(`reset role;update client_users set revoked_at=now() where user_id='${id(4)}';`);await login(f);
+  await assert.rejects(range(7));await assert.rejects(assess());
+ }finally{await f.db.close();}
+});
