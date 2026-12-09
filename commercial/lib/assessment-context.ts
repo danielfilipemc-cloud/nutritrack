@@ -87,3 +87,17 @@ export function assessmentObjectiveReview(objective:Pick<Objective,'id'|'organiz
  if(comparison.status!=='recorded-difference')return {status:'insufficient-comparable-data' as const,comparison,objectiveId:objective.id,objectiveRevision:objective.revision};
  return {status:'review-only' as const,comparison,objectiveId:objective.id,objectiveRevision:objective.revision,targetValue:target.value,observedMeetsReference:target.direction==='at-least'?comparison.later>=target.value:comparison.later<=target.value};
 }
+
+/** Narrow, independently authorized current parent projection for the candidate
+ * editor. No notes, author identity, demographics or source permissions. */
+export function parseAssessmentParent(raw:unknown,scope:TrainingScope,today:string,assessmentId:string):AssessmentRow{
+ const v=obj(raw,['id','organization_id','client_id','assessed_on','revision','superseded_at',...metrics]);
+ const assessed_on=date(v.assessed_on);
+ if(uuid(v.id)!==assessmentId||uuid(v.organization_id)!==scope.organizationId||uuid(v.client_id)!==scope.clientId||v.superseded_at!==null||assessed_on>date(today))return fail();
+ const values=parseValues({weight_kg:v.weight_kg,height_cm:v.height_cm,waist_cm:v.waist_cm});
+ return {id:assessmentId,organization_id:scope.organizationId,client_id:scope.clientId,assessed_on,revision:integer(v.revision,1,1000000),superseded_at:null,...values};
+}
+export function parseAssessmentContextRead(raw:unknown,scope:TrainingScope,today:string,assessmentId:string){
+ const v=obj(raw,['parent','context']),parent=parseAssessmentParent(v.parent,scope,today,assessmentId);
+ return {parent,context:v.context===null?null:bindAssessmentContext(v.context,parent,scope,today)};
+}
