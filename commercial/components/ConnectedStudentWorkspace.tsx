@@ -10,6 +10,7 @@ import type {EvolutionPeriod} from '../lib/personal-evolution';
 import AuraBrand from './AuraBrand';
 import TrainingWorkspace from './TrainingWorkspace';
 import RecoveryWorkspace from './RecoveryWorkspace';
+import StudentSharedResults from './StudentSharedResults';
 import PersonalEvolution from './PersonalEvolution';
 
 type Context={userId:string;scope:StudentScope;day:string;generation:number};
@@ -77,10 +78,10 @@ export default function ConnectedStudentWorkspace(){
   {status==='choose'&&<p>Seleciona um acompanhamento.</p>}
   {status==='empty'&&<p>Não tens um acompanhamento ativo nesta conta.</p>}
   {status==='denied'&&<><p role="alert">Não foi possível confirmar o acesso. Verifica a sessão e tenta novamente. Nenhuma gravação é confirmada por esta mensagem.</p>{context&&<button type="button" className="outline" onClick={()=>{if(window.confirm('Abandonar o contexto local? Uma operação sem confirmação poderá ter sido gravada; consulta o histórico antes de repetir.'))clear();}}>Abandonar contexto local</button>}</>}
-  {context&&<div hidden={status!=='ready'} className={status!=='ready'?'aura-connected-hidden':undefined}><ConnectedModules key={context.generation} context={context} onGuardChange={notify}/></div>}
+  {context&&<div hidden={status!=='ready'} className={status!=='ready'?'aura-connected-hidden':undefined}><ConnectedModules key={context.generation} context={context} onGuardChange={notify} authorized={status==='ready'} revalidation={attempt}/></div>}
  </main>;
 }
-function ConnectedModules({context,onGuardChange}:{context:Context;onGuardChange:(g:ConnectedGuard)=>void}){
+function ConnectedModules({context,onGuardChange,authorized,revalidation}:{context:Context;onGuardChange:(g:ConnectedGuard)=>void;authorized:boolean;revalidation:number}){
  const {scope,userId,day}=context,identityKey=userId+':'+studentScopeKey(scope);
  const ports=useMemo(()=>db?createStudentModuleTransports(db,scope,userId):null,[scope,userId]);
  const [area,setArea]=useState<Area>('training'),[plans,setPlans]=useState<ReturnType<typeof parseStudentTrainingPlans>|null>(null),[planId,setPlanId]=useState<string|null>(null),[loading,setLoading]=useState(true),[attempt,setAttempt]=useState(0),[message,setMessage]=useState('');
@@ -116,5 +117,6 @@ function ConnectedModules({context,onGuardChange}:{context:Context;onGuardChange
   {area==='training'&&training&&planId&&<TrainingWorkspace identityKey={identityKey} scope={scope} planId={planId} audience="student" today={day} transport={training} onGuardChange={notify}/>}
   {area==='recovery'&&<RecoveryWorkspace identityKey={identityKey} scope={scope} today={day} transport={ports.recovery} training={training&&planId?{planId,read:training.read}:undefined} onGuardChange={notify}/>}
   {area==='evolution'&&<PersonalEvolution identityKey={identityKey} scope={scope} today={day} planId={planId} trainingRead={training?.read??noTraining} recoveryRead={ports.recovery.readWindow} nutritionRangeRead={nutritionRangeRead} assessmentRead={ports.publishedAssessments}/>}
+  {area==='evolution'&&authorized&&process.env.NEXT_PUBLIC_AURA_STUDENT_SHARING==='1'&&<StudentSharedResults key={revalidation} scope={scope} userId={userId} today={day} enabled={authorized}/>}
  </>
 }
