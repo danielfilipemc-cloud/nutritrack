@@ -3,6 +3,7 @@ import {createServer} from 'node:http';
 import {createRequire} from 'node:module';
 import {readFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
+import {personalFixture,personalCommand} from '../../tests/nutrition-personal-fixture';
 import {foundationFixture,id} from '../../tests/foundation-fixture';
 import {prepareTrainingWrite} from '../../lib/training-write';
 import {parseTrainingRead} from '../../lib/training-read';
@@ -20,6 +21,14 @@ async function main(){
  await db.exec(`insert into public.client_users(organization_id,client_id,user_id) values('${id(10)}','${id(100)}','${id(4)}');
  insert into public.client_assignments values('${id(10)}','${id(100)}','${id(2)}');
  insert into app_private.training_capabilities_v1 values('${id(10)}','${id(2)}',true);`);
+ // Separate disposable database with fixed synthetic own-account session.
+ // Reuse actual V1 diary RPCs; no privileged fallback or arbitrary actors.
+ const nutrition=await personalFixture();
+ const entry={...personalCommand(9700),consumedOn:today};
+ const saveNutrition=async(command:unknown)=>(await nutrition.db.query<{value:{mealId:string;revision:number}}>('select aura_student_nutrition_meal_save($1,$2,$3::jsonb) value',[scope.organizationId,scope.clientId,JSON.stringify(command)])).rows[0].value;
+ await saveNutrition(entry);
+ const removed=await saveNutrition({...entry,requestId:id(9701)});
+ await saveNutrition({...entry,requestId:id(9702),mealId:removed.mealId,expectedRevision:removed.revision,operation:'void',items:[]});
  const server=createServer(async(req,res)=>{
   res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');
   const json=(status:number,body:unknown)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(body));};
@@ -29,6 +38,10 @@ async function main(){
    if(req.method==='GET'&&req.url==='/fixture.js'){res.writeHead(200,{'Content-Type':'text/javascript'});res.end(js);return;}
    if(req.method==='GET'&&req.url==='/fixture.css'){res.writeHead(200,{'Content-Type':'text/css'});res.end(css+'\nmain{max-width:900px;margin:auto;padding:12px}fieldset{min-width:0}input,select,textarea{max-width:100%;box-sizing:border-box}');return;}
    const url=new URL(req.url??'/','http://127.0.0.1:'+port);
+   if(url.pathname==='/fixture/nutrition/day'){
+    if(req.method!=='GET'||url.searchParams.get('day')!==today||[...url.searchParams.keys()].length!==1){json(403,{});return;}
+    json(200,(await nutrition.db.query<{value:unknown}>('select aura_student_nutrition_diary($1,$2,$3,null) value',[scope.organizationId,scope.clientId,today])).rows[0].value);return;
+   }
    if(url.pathname.startsWith('/fixture/recovery/')){
     // Fixed synthetic subject only. No real Auth, no public API, no actor accepted.
     const action=url.pathname.split('/').at(-1),day=url.searchParams.get('day'),actor=id(4),args=[scope.organizationId,scope.clientId,actor];
@@ -56,6 +69,6 @@ async function main(){
   }catch{json(400,{error:'fixture command refused'});}
  });
  server.listen(port,'127.0.0.1');
- process.on('SIGTERM',()=>{server.close(()=>void db.close().finally(()=>process.exit(0)));});
+ process.on('SIGTERM',()=>{server.close(()=>void Promise.allSettled([db.close(),nutrition.db.close()]).finally(()=>process.exit(0)));});
 }
 void main().catch(()=>{console.error('Local training rehearsal failed');process.exitCode=1;});
