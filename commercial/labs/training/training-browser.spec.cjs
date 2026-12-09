@@ -109,11 +109,11 @@ test('native training editors exercise real synthetic SQL draft publication exec
  await pupil.getByRole('link',{name:'Evolução',exact:true}).click();
  const evolution=pupil.getByRole('region',{name:'Evolução pessoal',exact:true});
  const et=evolution.getByRole('region',{name:'Evolução do treino'}),en=evolution.getByRole('region',{name:'Evolução da nutrição'}),er=evolution.getByRole('region',{name:'Evolução da recuperação'}),ea=evolution.getByRole('region',{name:'Evolução das avaliações'});
- await expect(et).toContainText('1 sessões registadas · 1 dias · 1 séries/lados realizados.');
+ await expect(et).toContainText('1 sessão registada · 1 dia · 1 série/lado realizado.');
  await expect(en).toContainText('1/7 dias com refeições registadas');
  await expect(en).toContainText('101 kcal');
  await expect(er).toContainText('Sono médio declarado: 7 h 30 min');
- await expect(ea).toContainText('1 avaliações publicadas carregadas');
+ await expect(ea).toContainText('1 avaliação publicada carregada');
  await expect(ea.getByRole('img',{name:/Peso/})).toBeVisible();
  await expect(evolution.getByRole('img')).toHaveCount(4);
  await expect(page.getByRole('link',{name:'Evolução',exact:true})).toHaveCount(0);
@@ -125,15 +125,15 @@ test('native training editors exercise real synthetic SQL draft publication exec
   await evolution.getByLabel('Período da evolução pessoal').selectOption(period);
   await expect(en).toContainText('1/'+period+' dias com refeições registadas');
   await expect(er).toContainText('1/'+period+' dias com registo pessoal.');
-  await expect(et).toContainText('1 sessões registadas');
-  await expect(ea).toContainText('1 avaliações publicadas carregadas');
+  await expect(et).toContainText('1 sessão registada');
+  await expect(ea).toContainText('1 avaliação publicada carregada');
  }
  await pupil.route('**/fixture/nutrition/range?*',route=>route.fulfill({status:403,contentType:'application/json',body:'{}'}));
  await evolution.getByRole('button',{name:'Atualizar evolução pessoal'}).click();
  await expect(en).toContainText('Evolução nutricional indisponível.');
  await expect(en.getByRole('img')).toHaveCount(0);
  await expect(er).toContainText('1/90 dias com registo pessoal.');
- await expect(ea).toContainText('1 avaliações publicadas carregadas');
+ await expect(ea).toContainText('1 avaliação publicada carregada');
  await pupil.unroute('**/fixture/nutrition/range?*');
  await evolution.getByRole('button',{name:'Atualizar evolução pessoal'}).click();
  await expect(en).toContainText('101 kcal');
