@@ -111,3 +111,41 @@ test('connected evolution reads own bounded diary periods and only published ass
   await assert.rejects(range(7));await assert.rejects(assess());
  }finally{await f.db.close();}
 });
+
+test('professional prescription RPC validates full plan, requires recent staff MFA and explicit assignment, publishes to exact student and reviews execution',async()=>{
+ const {parseTrainingPlan,trainingSlots}=await import('../lib/training-contract');
+ const {trainingCatalogVersion}=await import('../lib/training-catalog');
+ const f=await fixture(),scope={organizationId:id(10),clientId:id(100)},today=businessToday(),planId=id(9910);
+ const plan=parseTrainingPlan({contractVersion:1,catalogVersion:trainingCatalogVersion,scope,planId,revision:1,title:'Synthetic professional plan',from:'2000-01-01',to:'2100-12-31',sessions:[{id:id(9911),title:'Synthetic session',blocks:[{id:id(9912),title:'Synthetic block',kind:'single',rounds:1,restSeconds:90,items:[{id:id(9913),exerciseId:'squat',mode:'reps',counting:'total',target:{min:8,max:12},loadKg:5,rir:2}]}]}]});
+ const params=[scope.organizationId,scope.clientId,id(2)];
+ const rpc=async(name:string,args:unknown[]=[],p:unknown[]=params)=>(await f.db.query<{x:any}>('select '+name+'('+[...p,...args].map((_,i)=>'$'+(i+1)).join(',')+') x',[...p,...args])).rows[0].x;
+ const context=(p=params)=>rpc('aura_professional_training_context_v1',[],p);
+ const write=(op:string,n:number,expected:number|null,b:unknown)=>rpc('aura_professional_training_write_v1',[planId,id(n),op,expected,b===null?null:JSON.stringify(b)]);
+ try{
+  await f.db.exec("reset role;select set_config('request.jwt.claim.sub','',false);select set_config('request.jwt.claims','{}',false);");
+  for(const name of ['training-native-v1.sql','recovery-personal-v1.sql','student-training-recovery-rpc-v1.sql','professional-training-rpc-v1.sql'])await f.db.exec('begin;'+await readFile(new URL('../supabase/review/'+name,import.meta.url),'utf8')+'commit;');
+  await f.db.exec(`insert into public.client_assignments values('${id(10)}','${id(100)}','${id(2)}'),('${id(10)}','${id(100)}','${id(7)}');insert into app_private.training_capabilities_v1 values('${id(10)}','${id(2)}',true),('${id(10)}','${id(7)}',false);insert into auth.mfa_factors(user_id,status,factor_type) values('${id(2)}','verified','totp'),('${id(7)}','verified','totp');`);
+  await login(f,2,86400);await assert.rejects(context());await login(f,2,0);
+  assert.deepEqual(await context(),{planIds:[],hasMore:false,canWrite:true,recipientUserId:id(4)});
+  const malformed=structuredClone(plan);malformed.sessions[0].blocks[0].items[0].exerciseId='invented';
+  await assert.rejects(write('save-draft',9914,0,malformed));await assert.rejects(write('save-draft',9914,0,{...plan,actor:id(2)}));
+  await assert.rejects(write('record',9914,0,plan));
+  assert.equal((await write('save-draft',9914,0,plan)).stateRevision,1);assert.equal((await write('save-draft',9914,0,plan)).replayed,true);
+  await assert.rejects(write('publish',9915,1,{recipientUserId:id(8)}));
+  await login(f,4,0);await assert.rejects(context([id(10),id(100),id(4)]));
+  const pupil=[id(10),id(100),id(4)];
+  assert.equal((await rpc('aura_student_training_read_v1',[planId],pupil)).active,null);
+  await login(f,2,0);assert.equal((await write('publish',9915,1,{recipientUserId:id(4)})).activePublication,2);
+  await login(f,4,0);assert.deepEqual((await rpc('aura_student_training_read_v1',[planId],pupil)).active.plan,plan);
+  const execution={contractVersion:1,scope,requestId:id(9916),planId,planRevision:1,sessionId:id(9911),performedOn:today,outcome:'completed',note:null,results:trainingSlots(plan.sessions[0]).map(s=>({...s,status:'performed',amount:9,loadKg:5,rir:2}))};
+  await rpc('aura_student_training_record_v1',[planId,id(9916),2,JSON.stringify(execution)],pupil);
+  await login(f,2,0);assert.equal((await rpc('aura_professional_training_read_v1',[planId])).executions.length,1);
+  assert.equal((await write('review',9917,null,{executionId:id(9916),feedback:'Synthetic feedback'})).reviewed,true);
+  await assert.rejects(rpc('aura_student_recovery_day_v1',[today],params));
+  await login(f,4,0);assert.equal((await rpc('aura_student_training_read_v1',[planId],pupil)).executions[0].review.feedback,'Synthetic feedback');
+  await login(f,7,0);assert.deepEqual(await context([id(10),id(100),id(7)]),{planIds:[planId],hasMore:false,canWrite:false,recipientUserId:null});
+  await assert.rejects(rpc('aura_professional_training_write_v1',[planId,id(9918),'withdraw',2,null],[id(10),id(100),id(7)]));
+  await login(f,2,0);assert.equal((await write('withdraw',9918,2,null)).activePublication,null);assert.equal((await write('withdraw',9918,2,null)).replayed,true);
+  await f.db.exec(`reset role;delete from client_assignments where user_id='${id(2)}' and client_id='${id(100)}';`);await login(f,2,0);await assert.rejects(context());await assert.rejects(write('withdraw',9918,2,null));
+ }finally{await f.db.close();}
+});
