@@ -9,3 +9,7 @@
 .aura-training-workspace details{margin:12px 0}
 .aura-training-workspace summary{cursor:pointer;padding:8px 0;font-weight:650}
 @media(max-width:450px){.aura-training-workspace{padding:12px}.aura-training-workspace fieldset{padding:6px}.aura-training-workspace button{padding:12px}.aura-training-workspace label{margin-bottom:10px}}
+
+.aura-personal-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px;margin:16px 0}
+.aura-personal-grid>section{min-width:0;border:1px solid #dfe8ea;border-radius:12px;padding:12px}
+.aura-personal-grid a{display:inline-block;padding:8px 0;text-decoration:underline}
