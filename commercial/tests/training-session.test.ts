@@ -6,6 +6,7 @@ import {trainingCatalogVersion} from '../lib/training-catalog';
 import {parseTrainingPlan,trainingSlots} from '../lib/training-contract';
 import {createTrainingSession,TrainingTransportError,type TrainingTransport} from '../lib/training-session';
 import {trainingObservations} from '../lib/training-observations';
+import {trainingWeeklyHistory,trainingWeekStart,trainingContextForDay} from '../lib/training-weekly';
 import {parseTrainingRead} from '../lib/training-read';
 import type {TrainingWriteV1} from '../lib/training-write';
 const scope={organizationId:id(10),clientId:id(100)},planId=id(700),sessionId=id(701),today='2026-12-09';
@@ -67,4 +68,30 @@ test('range review distinguishes below, above, skipped and missing without credi
  const m=parseTrainingRead({active,executions:[{...active,execution:raw,review:null}],hasMore:false},'student',scope,planId,today),g=trainingObservations(m,scope,today)[0];
  const left=g.positions.find(p=>p.side==='left')!.points[0],right=g.positions.find(p=>p.side==='right')!.points[0];
  assert.deepEqual(left.targetCounts,{below:1,within:0,above:1,skipped:0,unrecorded:0});assert.deepEqual(right.targetCounts,{below:0,within:0,above:0,skipped:1,unrecorded:1});assert.equal(right.amount,null);
+});
+
+test('weekly history separates publications, days, incomplete sets and distinct positions; context excludes historic recipients',()=>{
+ const first={...active,execution:execution(750,'2026-12-07'),review:null},second={...active,execution:execution(751,'2026-12-07',true),review:null};
+ const third={...active,execution:execution(752,'2026-12-06'),review:null};
+ const newer={...active,publicationRevision:3,execution:execution(753,'2026-12-07'),review:null};
+ const m=parseTrainingRead({active:{...active,publicationRevision:3},executions:[newer,second,first,third],hasMore:false},'student',scope,planId,today);
+ const summary=trainingWeeklyHistory(m,scope,today),week=summary.overview.find(w=>w.publicationRevision===2&&w.weekStart==='2026-12-07')!;
+ assert.equal(summary.overview.length,3);assert.equal(week.recordedDays,1);assert.equal(week.recordedExecutions,2);assert.equal(week.daysWithPerformedResults,1);assert.equal(week.performedSlots,7);assert.equal(week.unrecordedSlots,1);
+ const left=summary.positions.find(p=>p.publicationRevision===2&&p.side==='left')!,right=summary.positions.find(p=>p.publicationRevision===2&&p.side==='right')!;
+ assert.equal(left.weeks[0].totalAmount,null);assert.equal(right.weeks[0].totalAmount,32);assert.equal(summary.coverage,'loaded-records-only');
+ const context=trainingContextForDay(m,scope,today,'2026-12-07')!;assert.equal(context.publicationRevision,3);assert.equal(context.recordedExecutions,1);assert.equal(context.performedSlots,4);assert.equal(trainingContextForDay(m,scope,today,'2026-12-06'),null);
+ assert.equal(trainingWeekStart('2027-01-01'),'2026-12-28');assert.throws(()=>trainingWeekStart('2026-02-30'));
+ assert.equal(trainingContextForDay({...m,active:null},scope,today,'2026-12-07'),null);assert.throws(()=>trainingContextForDay(m,scope,today,'2026-12-10'));
+});
+test('a partial record with no performed sets does not count as a performed training day',()=>{
+ const raw=execution(754);raw.outcome='partial';raw.results=raw.results.map(r=>({...r,status:'not-recorded',amount:null,loadKg:null,rir:null}));
+ const m=parseTrainingRead({active,executions:[{...active,execution:raw,review:null}],hasMore:false},'student',scope,planId,today),w=trainingWeeklyHistory(m,scope,today).overview[0];
+ assert.equal(w.recordedDays,1);assert.equal(w.daysWithPerformedResults,0);assert.equal(w.executionsWithPerformedResults,0);assert.equal(w.unrecordedSlots,4);
+});
+
+test('weekly coverage is explicit at the loaded history limit; missing dates are not fabricated',()=>{
+ const history=Array.from({length:50},(_,i)=>({...active,execution:execution(800+i,'2026-12-07'),review:null}));
+ const m=parseTrainingRead({active,executions:history,hasMore:true},'student',scope,planId,today),w=trainingWeeklyHistory(m,scope,today);
+ assert.equal(w.hasMore,true);assert.equal(w.overview.length,1);assert.equal(w.overview[0].recordedExecutions,50);assert.equal(w.overview[0].recordedDays,1);assert.equal(w.overview[0].performedSlots,200);
+ assert.equal(trainingContextForDay(m,scope,today,'2026-12-08'),null);assert.throws(()=>trainingContextForDay(m,{...scope,clientId:id(101)},today,'2026-12-07'));
 });
