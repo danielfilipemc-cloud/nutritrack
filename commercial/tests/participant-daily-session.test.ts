@@ -267,3 +267,41 @@ test('explicit sharing publishes selected current fields only, binds recipient, 
   await assert.rejects(f.db.query('select * from app_private.student_share_events_v1'));
  }finally{await f.db.close();}
 });
+
+test('professional 360 returns only active profile-authorized pupils and independent module signals with stable cursor',async()=>{
+ const {parseProfessional360,professional360Summary}=await import('../lib/professional-360');
+ const f=await fixture(),org=id(10),today=businessToday();
+ const read=async(actor=2,search='',after:string|null=null,o=org)=>(await f.db.query<{x:unknown}>('select aura_professional_360_v1($1,$2,$3,$4) x',[o,id(actor),search,after])).rows[0].x;
+ try{
+  await f.db.exec("reset role;select set_config('request.jwt.claim.sub','',false);select set_config('request.jwt.claims','{}',false);");
+  for(const name of ['training-native-v1.sql','professional-360-v1.sql'])await f.db.exec('begin;'+await readFile(new URL('../supabase/review/'+name,import.meta.url),'utf8')+'commit;');
+  await f.db.exec(`insert into auth.mfa_factors(user_id,status,factor_type) values('${id(1)}','verified','totp'),('${id(2)}','verified','totp');
+  insert into public.client_assignments values('${id(10)}','${id(100)}','${id(2)}') on conflict do nothing;
+  insert into public.staff_capabilities values('${id(10)}','${id(2)}','profile',true),('${id(10)}','${id(2)}','followup',true) on conflict(organization_id,user_id,module) do update set can_write=excluded.can_write;
+  delete from public.staff_capabilities where organization_id='${id(10)}' and user_id='${id(2)}' and module in ('assessments','schedule');
+  insert into app_private.training_capabilities_v1 values('${id(10)}','${id(2)}',true);
+  insert into public.assessments(id,organization_id,client_id,recorded_by,assessed_on,weight_kg) values('${id(9960)}','${id(10)}','${id(100)}','${id(2)}','${today}',80);
+  insert into public.client_objectives(organization_id,client_id,title,due_on) values('${id(10)}','${id(100)}','PRIVATE TITLE','2000-01-01');
+  insert into public.clients(id,organization_id,full_name) select ('00000000-0000-0000-0000-'||lpad((300+n)::text,12,'0'))::uuid,'${id(10)}','Synthetic extra '||n from generate_series(1,26) n;`);
+  await login(f,2,86400);await assert.rejects(read());
+  await login(f,2,0);const first=parseProfessional360(await read(),org,null);
+  assert.deepEqual(first.items.map(x=>x.id),[id(100)]);
+  assert.equal(first.items[0].assessment,null);assert.equal(first.items[0].schedule,false);
+  assert.equal(first.items[0].followup?.activeGoals,1);assert.equal(first.items[0].followup?.overdueGoals,1);
+  assert.deepEqual(first.items[0].training,{publishedPlans:0,unreviewedExecutions:0});
+  assert.equal(professional360Summary(first).assessments.available,0);
+  assert.ok(!JSON.stringify(first).includes('PRIVATE TITLE'));
+  assert.equal(parseProfessional360(await read(2,'synthetic pupil a'),org,null).items.length,1);
+  assert.equal(parseProfessional360(await read(2,'%'),org,null).items.length,0);
+  await assert.rejects(read(1));await assert.rejects(read(2,'',null,id(20)));
+  await login(f,4,0);await assert.rejects(read(4));
+  await login(f,1,0);const page1=parseProfessional360(await read(1),org,null);
+  assert.equal(page1.items.length,25);assert.ok(page1.nextCursor);
+  assert.equal(page1.items.find(x=>x.id===id(100))?.training,null);
+  const page2=parseProfessional360(await read(1,'',page1.nextCursor),org,page1.nextCursor);
+  assert.equal(page2.items.length,3);assert.equal(page2.nextCursor,null);assert.ok(page2.items.every(x=>!page1.items.some(y=>y.id===x.id)));
+  await f.db.exec(`reset role;delete from public.client_assignments where organization_id='${id(10)}' and client_id='${id(100)}' and user_id='${id(2)}';`);
+  await login(f,2,0);assert.deepEqual(parseProfessional360(await read(),org,null).items,[]);
+  await f.db.exec('reset role;set role anon');await assert.rejects(read());
+ }finally{await f.db.close();}
+});

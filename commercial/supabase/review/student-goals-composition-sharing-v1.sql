@@ -98,10 +98,10 @@ begin
 end;$fn$;
 create function app_private.student_shared_results_v1(p_org uuid,p_client uuid,p_user uuid)
 returns jsonb language plpgsql stable security definer set search_path='' as $fn$
-declare actor uuid:=app_private.student_module_actor_v1(p_org,p_client,p_user,false);result jsonb;
+declare verified_recipient uuid:=app_private.student_module_actor_v1(p_org,p_client,p_user,false);result jsonb;
 begin
  select coalesce(jsonb_agg(x.item order by x.item->>'kind',x.item->>'sourceId'),'[]'::jsonb) into result from (
- select q.item from (select app_private.share_projection_v1(e.event) item from (select distinct on(kind,source_id) s.*,s as event from app_private.student_share_events_v1 s where organization_id=p_org and client_id=p_client order by kind,source_id,revision desc) e where e.recipient=actor) q where q.item is not null limit 101
+ select q.item from (select app_private.share_projection_v1(e.event) item from (select distinct on(kind,source_id) s.*,s as event from app_private.student_share_events_v1 s where organization_id=p_org and client_id=p_client order by kind,source_id,revision desc) e where e.recipient=verified_recipient) q where q.item is not null limit 101
  ) x;
  if jsonb_array_length(result)>100 then raise exception using errcode='54000',message='Share list exceeds review limit';end if;
  return result;
