@@ -5,7 +5,7 @@ import type {AssessmentContextCommand,parseAssessmentContextRead} from '../lib/a
 import type {TrainingScope} from '../lib/training-contract';
 import AssessmentMethodEditor,{assessmentMethodDraft} from './AssessmentMethodEditor';
 import {useDraftNavigation} from '../lib/use-draft-navigation';
-type Props={identityKey:string;scope:TrainingScope;assessmentId:string;today:string;transport:AssessmentContextTransport;onGuardChange?:(s:{dirty:boolean;pending:boolean})=>void;onSaved?:()=>void};
+type Props={identityKey:string;scope:TrainingScope;assessmentId:string;today:string;transport:AssessmentContextTransport;readOnly?:boolean;onGuardChange?:(s:{dirty:boolean;pending:boolean})=>void;onSaved?:()=>void};
 export default function AssessmentContextWorkspace(p:Props){
  return <ScopedWorkspace key={JSON.stringify([p.identityKey,p.scope.organizationId,p.scope.clientId,p.assessmentId,p.today])} {...p}/>;
 }
@@ -24,6 +24,7 @@ function ScopedWorkspace(p:Props){
  // Host must preserve the instance until pending receipt reconciliation.
  },[p.transport,p.scope.organizationId,p.scope.clientId,p.assessmentId,p.today]);
  async function run(command?:AssessmentContextCommand,retry=false){
+  if(p.readOnly&&(command||retry))return;
   const s=session.current;if(!s||running.current)return;running.current=true;setBusy(true);updateGuard({dirty:guard.current.dirty,pending:true});setMessage('');let confirmed=false;
   try{
    if(command||retry){if(retry)await s.retryExact();else await s.submit(command);confirmed=true;if(session.current!==s)return;setDraft(null);setDirty(false);updateGuard({dirty:false,pending:true});setMessage('Contexto confirmado.');p.onSaved?.();}
@@ -35,8 +36,8 @@ function ScopedWorkspace(p:Props){
  function discard(){const m=session.current?.projection;if(!m||busy||uncertain||!window.confirm('Descartar alterações não guardadas?'))return;load(m);updateGuard({dirty:false,pending:false});}
  return <section className="panel aura-training-workspace" aria-label="Método de avaliação"><h2>Contexto da avaliação</h2><p role="status">{busy?'A confirmar informação…':message}</p>
  <button type="button" className="outline" disabled={busy} onClick={()=>void run()}>Atualizar método</button>
- {uncertain&&<div role="alert"><p>Resultado por confirmar. O pedido original mantém-se.</p><button disabled={busy} onClick={()=>{if(window.confirm('Repetir exclusivamente o mesmo pedido?'))void run(undefined,true);}}>Repetir pedido de avaliação</button></div>}
- {projection&&draft&&<><p>Versão do contexto: {projection.context?.revision??0}. Informação interna, não partilhada automaticamente com o aluno.</p><AssessmentMethodEditor parent={projection.parent} scope={p.scope} today={p.today} expectedRevision={projection.context?.revision??0} requestId={requestId} value={draft} disabled={busy||uncertain||stale} onChange={v=>{setDraft(v);setDirty(true);updateGuard({dirty:true,pending:false});}} onPrepare={c=>{if(window.confirm('Guardar o contexto interno desta avaliação?'))void run(c);}}/></>}
+ {uncertain&&<div role="alert"><p>Resultado por confirmar. O pedido original mantém-se.</p><button disabled={busy||p.readOnly} onClick={()=>{if(window.confirm('Repetir exclusivamente o mesmo pedido?'))void run(undefined,true);}}>Repetir pedido de avaliação</button></div>}
+ {p.readOnly&&<p>Consulta autorizada; edição não permitida.</p>}{projection&&draft&&<><p>Versão do contexto: {projection.context?.revision??0}. Informação interna, não partilhada automaticamente com o aluno.</p><AssessmentMethodEditor parent={projection.parent} scope={p.scope} today={p.today} expectedRevision={projection.context?.revision??0} requestId={requestId} value={draft} disabled={busy||uncertain||stale||p.readOnly} onChange={v=>{setDraft(v);setDirty(true);updateGuard({dirty:true,pending:false});}} onPrepare={c=>{if(window.confirm('Guardar o contexto interno desta avaliação?'))void run(c);}}/></>}
  {dirty&&!projection&&<p>O rascunho não foi enviado. Atualiza antes de o consultar novamente.</p>}
  {dirty&&<button type="button" className="outline" disabled={busy||uncertain||!projection} onClick={discard}>Descartar alterações do método</button>}
  </section>;
