@@ -29,6 +29,15 @@ async function main(){
  await saveNutrition(entry);
  const removed=await saveNutrition({...entry,requestId:id(9701)});
  await saveNutrition({...entry,requestId:id(9702),mealId:removed.mealId,expectedRevision:removed.revision,operation:'void',items:[]});
+ // Publish only the older measurement through the established professional RPC.
+ // The later unpublished row must never enter the student projection.
+ await nutrition.grant(2,100,['profile','assessments']);
+ await nutrition.asUser(2);
+ const createAssessment=async(day:string,weight:number)=>(await nutrition.db.query<{value:string}>('select aura_assessment_create($1,$2,$3,$4,175,90) value',[scope.organizationId,scope.clientId,day,weight])).rows[0].value;
+ const published=await createAssessment('2026-12-08',80);
+ await createAssessment(today,79);
+ await nutrition.db.query('select aura_assessment_share($1,$2,true,1)',[scope.organizationId,published]);
+ await nutrition.asStudent();
  const server=createServer(async(req,res)=>{
   res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');
   const json=(status:number,body:unknown)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(body));};
@@ -38,6 +47,11 @@ async function main(){
    if(req.method==='GET'&&req.url==='/fixture.js'){res.writeHead(200,{'Content-Type':'text/javascript'});res.end(js);return;}
    if(req.method==='GET'&&req.url==='/fixture.css'){res.writeHead(200,{'Content-Type':'text/css'});res.end(css+'\nmain{max-width:900px;margin:auto;padding:12px}fieldset{min-width:0}input,select,textarea{max-width:100%;box-sizing:border-box}');return;}
    const url=new URL(req.url??'/','http://127.0.0.1:'+port);
+   if(url.pathname==='/fixture/assessment/published'){
+    if(req.method!=='GET'||url.search){json(403,{});return;}
+    const rows=(await nutrition.db.query('select id,assessed_on::text,weight_kg::float8,height_cm::float8,waist_cm::float8 from aura_student_assessments($1,$2,0)',[scope.organizationId,scope.clientId])).rows;
+    json(200,rows);return;
+   }
    if(url.pathname==='/fixture/nutrition/day'){
     if(req.method!=='GET'||url.searchParams.get('day')!==today||[...url.searchParams.keys()].length!==1){json(403,{});return;}
     json(200,(await nutrition.db.query<{value:unknown}>('select aura_student_nutrition_diary($1,$2,$3,null) value',[scope.organizationId,scope.clientId,today])).rows[0].value);return;
