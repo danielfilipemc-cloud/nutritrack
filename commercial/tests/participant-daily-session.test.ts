@@ -149,3 +149,35 @@ test('professional prescription RPC validates full plan, requires recent staff M
   await f.db.exec(`reset role;delete from client_assignments where user_id='${id(2)}' and client_id='${id(100)}';`);await login(f,2,0);await assert.rejects(context());await assert.rejects(write('withdraw',9918,2,null));
  }finally{await f.db.close();}
 });
+
+test('training access owner grants read/write/revokes with MFA and assignment remains independent',async()=>{
+ const f=await fixture(),org=id(10),staff=id(2);
+ const callAccess=async(name:string,args:unknown[])=>(await f.db.query<{x:any}>('select '+name+'('+args.map((_,i)=>'$'+(i+1)).join(',')+') x',args)).rows[0].x;
+ const read=(actor=1,target=staff,o=org)=>callAccess('aura_training_access_read_v1',[o,id(actor),target]);
+ const save=(expected:string,mode:string,actor=1,target=staff)=>callAccess('aura_training_access_save_v1',[org,id(actor),target,expected,mode]);
+ const projection=(mode:string,canManage=true)=>({organizationId:org,staffId:staff,mode,canManage});
+ try{
+  await f.db.exec("reset role;select set_config('request.jwt.claim.sub','',false);select set_config('request.jwt.claims','{}',false);");
+  for(const name of ['training-native-v1.sql','professional-training-rpc-v1.sql','training-access-management-v1.sql'])await f.db.exec('begin;'+await readFile(new URL('../supabase/review/'+name,import.meta.url),'utf8')+'commit;');
+  await f.db.exec(`insert into auth.mfa_factors(user_id,status,factor_type) values('${id(1)}','verified','totp'),('${id(2)}','verified','totp'),('${id(3)}','verified','totp');`);
+  await login(f,1,86400);await assert.rejects(read());await assert.rejects(save('none','write'));
+  await login(f,1,0);assert.deepEqual(await read(),projection('none'));
+  await assert.rejects(save('none','write',1,id(5)));await assert.rejects(save('none','invalid'));
+  assert.deepEqual(await save('none','read'),projection('read'));
+  await assert.rejects(save('none','write'));
+  await login(f,2,0);await assert.rejects(read(2));
+  await assert.rejects(callAccess('aura_professional_training_context_v1',[org,id(100),staff]));
+  await login(f,1,0);await f.db.query('select aura_assignment_save($1,$2,$3,true)',[org,id(100),staff]);
+  await login(f,2,0);assert.equal((await callAccess('aura_professional_training_context_v1',[org,id(100),staff])).canWrite,false);
+  await login(f,3,0);assert.deepEqual(await read(3),projection('read',false));await assert.rejects(save('read','write',3));
+  await login(f,1,0);assert.deepEqual(await save('read','write'),projection('write'));
+  await login(f,2,0);assert.equal((await callAccess('aura_professional_training_context_v1',[org,id(100),staff])).canWrite,true);
+  await assert.rejects(callAccess('aura_professional_training_context_v1',[org,id(101),staff]));
+  await login(f,1,0);assert.deepEqual(await save('write','none'),projection('none'));assert.deepEqual(await save('none','none'),projection('none'));
+  await login(f,2,0);await assert.rejects(callAccess('aura_professional_training_context_v1',[org,id(100),staff]));
+  await f.db.exec('reset role');assert.equal((await f.db.query('select * from public.client_assignments where organization_id=$1 and client_id=$2 and user_id=$3',[org,id(100),staff])).rows.length,1);
+  assert.equal((await f.db.query("select * from app_private.foundation_events where action like 'training_capability:%'")).rows.length,3);
+  await login(f,1,0);await assert.rejects(f.db.query('select * from app_private.training_capabilities_v1'));
+  await f.db.exec('reset role;set role anon');await assert.rejects(read());
+ }finally{await f.db.close();}
+});
