@@ -71,7 +71,7 @@ export default function AuthenticatedStudentOverview(){
      </>}
     </section>
    </div>
-   <p>Treino, recuperação e evolução integrada ainda não estão disponíveis nesta área.</p>
+   {process.env.NEXT_PUBLIC_AURA_CONNECTED_STUDENT==='1'?<p><a className="outline link" href="/aluno/acompanhamento/conectado">Abrir treino, recuperação e evolução</a></p>:<p>Treino, recuperação e evolução integrada ainda não estão disponíveis nesta área.</p>}
    <a className="outline link" href="/aluno">Abrir diário, plano e medições no meu espaço</a>
   </section>}
  </main>;

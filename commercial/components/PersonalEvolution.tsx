@@ -3,7 +3,7 @@ import {useEffect,useState} from 'react';
 import {evolutionRange,evolutionTraining,evolutionRecovery,evolutionNutrition,evolutionAssessment,recoverySegments,type EvolutionPeriod,type EvolutionPoint} from '../lib/personal-evolution';
 import type {TrainingScope} from '../lib/training-contract';
 
-type Props={identityKey:string;scope:TrainingScope;planId:string;today:string;
+type Props={identityKey:string;scope:TrainingScope;planId:string|null;today:string;
  trainingRead:(signal:AbortSignal)=>Promise<unknown>;
  recoveryRead:(end:string,days:7|28,signal:AbortSignal)=>Promise<unknown>;
  nutritionRangeRead:(days:EvolutionPeriod,signal:AbortSignal)=>Promise<unknown>;
@@ -56,7 +56,9 @@ function Period(p:Props&{days:EvolutionPeriod}){
    set({status:'loading'});
    void Promise.resolve().then(read).then(value=>{if(!signal.aborted)set({status:'ready',value});}).catch(()=>{if(!signal.aborted)set({status:'unavailable'});});
   }
-  load(async()=>evolutionTraining(await p.trainingRead(signal),scope,p.planId,p.today,p.days),setTraining);
+  const planId=p.planId;
+  if(planId!==null)load(async()=>evolutionTraining(await p.trainingRead(signal),scope,planId,p.today,p.days),setTraining);
+  else setTraining({status:'unavailable'});
   load(async()=>{const windows:unknown[]=[];for(const segment of recoverySegments(p.today,p.days)){if(signal.aborted)throw Error('Cancelled');windows.push(await p.recoveryRead(segment.end,segment.days,signal));}return evolutionRecovery(windows,scope,p.today,p.days);},setRecovery);
   load(async()=>evolutionNutrition(await p.nutritionRangeRead(p.days,signal),p.today,p.days),setNutrition);
   load(async()=>evolutionAssessment(await p.assessmentRead(signal),p.today,p.days),setAssessment);
@@ -64,7 +66,7 @@ function Period(p:Props&{days:EvolutionPeriod}){
  },[p.trainingRead,p.recoveryRead,p.nutritionRangeRead,p.assessmentRead,p.scope.organizationId,p.scope.clientId,p.planId,p.today,p.days]);
  return <div className="aura-personal-grid">
   <section aria-label="Evolução do treino"><h2>Treino</h2>
-   <div role="status">{training.status==='loading'?<p>A consultar treino…</p>:training.status==='unavailable'?<p>Evolução de treino indisponível.</p>:<>
+   <div role="status">{training.status==='loading'?<p>A consultar treino…</p>:training.status==='unavailable'?<p>{p.planId===null?'Seleciona um plano disponibilizado para consultar a sua evolução.':'Evolução de treino indisponível.'}</p>:<>
     <p>{training.value.sessions} {training.value.sessions===1?'sessão registada':'sessões registadas'} · {training.value.recordedDays} {training.value.recordedDays===1?'dia':'dias'} · {training.value.performedSlots} {training.value.performedSlots===1?'série/lado realizado':'séries/lados realizados'}.</p>
     <p>{training.value.activePublication===null?'Sem publicação ativa.':'Apenas publicação ativa e execuções carregadas.'} {training.value.limited?'O histórico carregado é limitado.':''}</p>
    </>}</div>

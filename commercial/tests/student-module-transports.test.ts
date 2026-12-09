@@ -11,10 +11,11 @@ test('student module transport binds all requests to exact scope and expected ac
  await ports.training(plan).read(signal());await ports.recovery.readDay('2026-12-09',signal());await ports.recovery.readWindow('2026-12-09',28,signal());
  await ports.recovery.write({day:'2026-12-09',requestId:id(701),expectedRevision:1,body:null},signal());
  assert.throws(()=>ports.training(plan).write({operation:'withdraw',planId:plan,requestId:id(702),expected:1,body:null},signal()),{kind:'rejected'});
- assert.equal(calls.length,5);
+ await ports.nutritionRange('2026-12-09',90,signal());await ports.publishedAssessments(signal());
+ assert.equal(calls.length,7);
  assert.ok(calls.every(c=>c.args.p_org===scope.organizationId&&c.args.p_client===scope.clientId&&c.args.p_expected_user===user&&!Object.hasOwn(c.args,'p_actor')));
- assert.equal(calls.at(-1)?.name,'aura_student_recovery_write_v1');
- assert.equal(calls.at(-1)?.args.p_body,null);
+ assert.equal(calls[4].name,'aura_student_recovery_write_v1');assert.equal(calls[5].args.p_days,90);assert.equal(calls[6].name,'aura_student_published_assessments_v1');
+ assert.equal(calls[4].args.p_body,null);
  for(const raw of [{planIds:[plan,plan],hasMore:false},{planIds:[],hasMore:true},{planIds:[plan],hasMore:false,actor:user}])assert.throws(()=>parseStudentTrainingPlans(raw));
 });
 test('student module transport distinguishes transactional rejection from an unknown write outcome',async()=>{

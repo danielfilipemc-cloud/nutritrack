@@ -1,0 +1,120 @@
+'use client';
+import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
+import {db} from '../lib/supabase';
+import {businessToday} from '../lib/care';
+import {createAuthenticatedStudentOverviewPort} from '../lib/authenticated-student-overview-port';
+import {discoverStudentOverviewScopes,studentScopeKey,type StudentScope} from '../lib/authenticated-student-overview';
+import {connectedNavigation,verifyConnectedStudent,type ConnectedGuard} from '../lib/connected-student-context';
+import {createStudentModuleTransports,parseStudentTrainingPlans} from '../lib/student-module-transports';
+import type {EvolutionPeriod} from '../lib/personal-evolution';
+import AuraBrand from './AuraBrand';
+import TrainingWorkspace from './TrainingWorkspace';
+import RecoveryWorkspace from './RecoveryWorkspace';
+import PersonalEvolution from './PersonalEvolution';
+
+type Context={userId:string;scope:StudentScope;day:string;generation:number};
+type Status='checking'|'choose'|'empty'|'denied'|'ready';
+type Area='training'|'recovery'|'evolution';
+const clean=():ConnectedGuard=>({dirty:false,pending:false});
+export default function ConnectedStudentWorkspace(){
+ const [status,setStatus]=useState<Status>('checking'),[attempt,setAttempt]=useState(0),[scopes,setScopes]=useState<StudentScope[]>([]),[choice,setChoice]=useState(''),[context,setContext]=useState<Context|null>(null),[warning,setWarning]=useState('');
+ const current=useRef<Context|null>(null),guard=useRef<ConnectedGuard>(clean()),account=useRef(''),selected=useRef(''),request=useRef<AbortController|null>(null),generation=useRef(0);
+ const notify=useCallback((g:ConnectedGuard)=>{guard.current=g;},[]);
+ const clear=useCallback(()=>{
+  if(guard.current.pending)setWarning('Uma operação anterior poderá ter sido gravada. Consulta o histórico antes de a repetir.');
+  guard.current=clean();current.current=null;setContext(null);
+ },[]);
+ const revalidate=useCallback(()=>{
+  request.current?.abort();setStatus('checking');setAttempt(n=>n+1);
+ },[]);
+ useEffect(()=>{
+  if(!db)return;
+  const sub=db.auth.onAuthStateChange((event,session)=>{
+   if(event==='SIGNED_OUT'||account.current&&session?.user.id&&session.user.id!==account.current){
+    clear();account.current='';selected.current='';setScopes([]);setChoice('');
+   }
+   revalidate();
+  });
+  const focus=()=>revalidate(),visible=()=>{if(document.visibilityState==='visible')revalidate();},restored=(e:PageTransitionEvent)=>{if(e.persisted)revalidate();};
+  window.addEventListener('focus',focus);window.addEventListener('pageshow',restored);document.addEventListener('visibilitychange',visible);
+  return()=>{sub.data.subscription.unsubscribe();window.removeEventListener('focus',focus);window.removeEventListener('pageshow',restored);document.removeEventListener('visibilitychange',visible);request.current?.abort();};
+ },[clear,revalidate]);
+ useEffect(()=>{
+  const controller=new AbortController();request.current=controller;const {signal}=controller;
+  void (async()=>{try{
+   const port=createAuthenticatedStudentOverviewPort();
+   const found=await discoverStudentOverviewScopes(port,signal);if(signal.aborted)return;
+   if(account.current!==found.userId){clear();selected.current='';account.current=found.userId;}
+   setScopes(found.scopes);
+   const chosen=found.scopes.find(s=>studentScopeKey(s)===selected.current)??(!selected.current&&found.scopes.length===1?found.scopes[0]:undefined);
+   if(!chosen){clear();selected.current='';setChoice('');setStatus(found.scopes.length?'choose':'empty');return;}
+   selected.current=studentScopeKey(chosen);setChoice(selected.current);
+   await verifyConnectedStudent(port,found.userId,chosen,signal);if(signal.aborted)return;
+   const old=current.current;
+   // Same context: preserve mounted editor, including an exact uncertain receipt.
+   // Never silently discard a dirty draft or create a new command on focus.
+   if(!old||old.userId!==found.userId||studentScopeKey(old.scope)!==selected.current||!guard.current.dirty&&!guard.current.pending&&old.day!==businessToday()){
+    const next={userId:found.userId,scope:chosen,day:businessToday(),generation:++generation.current};current.current=next;setContext(next);
+   }
+   setStatus('ready');
+  }catch{if(!signal.aborted)setStatus('denied');}})();
+  return()=>controller.abort();
+ },[attempt,clear]);
+ function select(next:string){
+  const decision=connectedNavigation(guard.current);
+  if(decision==='blocked'){setWarning('Resolve primeiro a gravação pendente.');return;}
+  if(decision==='confirm'&&!window.confirm('Descartar alterações não guardadas?'))return;
+  clear();selected.current=next;setChoice(next);revalidate();
+ }
+ return <main className="shell aura-personal-workspace" id="main-content" tabIndex={-1}>
+  <header><div><AuraBrand/><p>Área do aluno</p></div><a className="outline link" href="/aluno/acompanhamento">Resumo pessoal</a></header>
+  <h1>Acompanhamento integrado</h1>
+  <p>Treino, recuperação privada e evolução dos registos. A sessão e as permissões são verificadas no servidor.</p>
+  {scopes.length>1&&<label>Acompanhamento<select value={choice} disabled={status==='checking'} onChange={e=>select(e.target.value)}><option value="">Escolher acompanhamento</option>{scopes.map((s,i)=><option key={studentScopeKey(s)} value={studentScopeKey(s)}>Acompanhamento {i+1}</option>)}</select></label>}
+  <button type="button" className="outline" onClick={revalidate}>Verificar sessão</button>
+  {warning&&<p role="status">{warning}</p>}
+  {status==='checking'&&<p role="status">A verificar sessão e acompanhamento…</p>}
+  {status==='choose'&&<p>Seleciona um acompanhamento.</p>}
+  {status==='empty'&&<p>Não tens um acompanhamento ativo nesta conta.</p>}
+  {status==='denied'&&<><p role="alert">Não foi possível confirmar o acesso. Verifica a sessão e tenta novamente. Nenhuma gravação é confirmada por esta mensagem.</p>{context&&<button type="button" className="outline" onClick={()=>{if(window.confirm('Abandonar o contexto local? Uma operação sem confirmação poderá ter sido gravada; consulta o histórico antes de repetir.'))clear();}}>Abandonar contexto local</button>}</>}
+  {context&&<div hidden={status!=='ready'} className={status!=='ready'?'aura-connected-hidden':undefined}><ConnectedModules key={context.generation} context={context} onGuardChange={notify}/></div>}
+ </main>;
+}
+function ConnectedModules({context,onGuardChange}:{context:Context;onGuardChange:(g:ConnectedGuard)=>void}){
+ const {scope,userId,day}=context,identityKey=userId+':'+studentScopeKey(scope);
+ const ports=useMemo(()=>db?createStudentModuleTransports(db,scope,userId):null,[scope,userId]);
+ const [area,setArea]=useState<Area>('training'),[plans,setPlans]=useState<ReturnType<typeof parseStudentTrainingPlans>|null>(null),[planId,setPlanId]=useState<string|null>(null),[loading,setLoading]=useState(true),[attempt,setAttempt]=useState(0),[message,setMessage]=useState('');
+ const guard=useRef<ConnectedGuard>(clean());
+ const notify=useCallback((g:ConnectedGuard)=>{guard.current=g;onGuardChange(g);},[onGuardChange]);
+ useEffect(()=>{
+  const controller=new AbortController();setLoading(true);setPlans(null);
+  void (async()=>{try{
+   if(!ports)throw Error();const v=await ports.plans(controller.signal);
+   if(!controller.signal.aborted){setPlans(v);setPlanId(old=>old&&v.planIds.includes(old)?old:v.planIds.length===1?v.planIds[0]:null);}
+  }catch{if(!controller.signal.aborted){setPlanId(null);setMessage('Não foi possível consultar os planos.');}}
+  finally{if(!controller.signal.aborted)setLoading(false);}})();
+  return()=>controller.abort();
+ },[ports,attempt]);
+ function permit(){
+  const decision=connectedNavigation(guard.current);
+  if(decision==='blocked'){setMessage('Resolve primeiro a gravação pendente.');return false;}
+  return decision!=='confirm'||window.confirm('Descartar alterações não guardadas?');
+ }
+ function navigate(next:Area){if(next!==area&&permit()){notify(clean());setArea(next);setMessage('');}}
+ const training=useMemo(()=>ports&&planId?ports.training(planId):null,[ports,planId]);
+ const noTraining=useCallback(async()=>{throw Error('No plan selected');},[]);
+ const nutritionRangeRead=useCallback((days:EvolutionPeriod,signal:AbortSignal)=>{if(!ports)throw Error();return ports.nutritionRange(day,days,signal);},[ports,day]);
+ if(!ports)return <p>Serviço indisponível.</p>;
+ return <>
+  <nav className="aura-nutrition-tabs" aria-label="Módulos do acompanhamento">{([['training','Treino'],['recovery','Recuperação'],['evolution','Evolução']] as const).map(([v,label])=><button type="button" className="outline" key={v} aria-pressed={area===v} onClick={()=>navigate(v)}>{label}</button>)}</nav>
+  <p role="status">{message}</p>
+  {loading?<p>A consultar planos disponibilizados…</p>:plans?<>
+   {plans.planIds.length===0?<p>Sem planos disponibilizados ou histórico de treino nesta conta.</p>:area!=='recovery'&&<label>Plano de treino<select value={planId??''} onChange={e=>{if(permit()){notify(clean());setPlanId(e.target.value||null);setMessage('');}}}><option value="">Selecionar plano</option>{plans.planIds.map((id,i)=><option value={id} key={id}>Plano {i+1}</option>)}</select></label>}
+   {plans.hasMore&&<p>Primeiros 25 planos; poderão existir outros.</p>}
+  </>:<p>Planos indisponíveis.</p>}
+  <button type="button" className="outline" disabled={loading||area==='recovery'} onClick={()=>{if(permit()){notify(clean());setPlanId(null);setAttempt(n=>n+1);}}}>Atualizar lista de planos</button>
+  {area==='training'&&training&&planId&&<TrainingWorkspace identityKey={identityKey} scope={scope} planId={planId} audience="student" today={day} transport={training} onGuardChange={notify}/>}
+  {area==='recovery'&&<RecoveryWorkspace identityKey={identityKey} scope={scope} today={day} transport={ports.recovery} training={training&&planId?{planId,read:training.read}:undefined} onGuardChange={notify}/>}
+  {area==='evolution'&&<PersonalEvolution identityKey={identityKey} scope={scope} today={day} planId={planId} trainingRead={training?.read??noTraining} recoveryRead={ports.recovery.readWindow} nutritionRangeRead={nutritionRangeRead} assessmentRead={ports.publishedAssessments}/>}
+ </>
+}
