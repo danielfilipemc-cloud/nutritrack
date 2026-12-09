@@ -1,5 +1,6 @@
 "use client";
 import {useEffect,useRef,useState,type FormEvent} from 'react';
+import StaffSharingPanel from './StaffSharingPanel';
 import {db} from '../lib/supabase';
 import {RequestScope} from '../lib/request-scope';
 import {businessToday,careError} from '../lib/care';
@@ -12,8 +13,9 @@ export default function ClientObjectives({org,userId,clientId,archived,writable,
  const [loading,setLoading]=useState(true),[ready,setReady]=useState(false),[busy,setBusy]=useState(false),[loadError,setLoadError]=useState(''),[message,setMessage]=useState(''),[conflict,setConflict]=useState(false),[uncertain,setUncertain]=useState(false);
  const [editing,setEditing]=useState<Objective|null>(null),[title,setTitle]=useState(''),[due,setDue]=useState('');
  const [events,setEvents]=useState<GoalEvent[]>([]),[historyPage,setHistoryPage]=useState(0),[historyLoading,setHistoryLoading]=useState(true),[historyError,setHistoryError]=useState('');
+ const [sharingPending,setSharingPending]=useState(false);
  const dirty=title!==(editing?.title||'')||due!==(editing?.due_on||'');
- useEffect(()=>{onDirtyChange?.(dirty||busy,busy);const leave=(e:BeforeUnloadEvent)=>{if(dirty||busy){e.preventDefault();e.returnValue='';}};window.addEventListener('beforeunload',leave);return()=>{onDirtyChange?.(false);window.removeEventListener('beforeunload',leave);};},[dirty,busy,onDirtyChange]);
+ useEffect(()=>{onDirtyChange?.(dirty||busy||sharingPending,busy||sharingPending);const leave=(e:BeforeUnloadEvent)=>{if(dirty||busy){e.preventDefault();e.returnValue='';}};window.addEventListener('beforeunload',leave);return()=>{onDirtyChange?.(false);window.removeEventListener('beforeunload',leave);};},[dirty,busy,sharingPending,onDirtyChange]);
  useEffect(()=>()=>{reads.current.invalidate();writes.current.invalidate();historyReads.current.invalidate();},[]);
  useEffect(()=>{
   if(!db)return;const valid=reads.current.begin();setReady(false);setLoading(true);setLoadError('');setGoals([]);
@@ -29,9 +31,9 @@ export default function ClientObjectives({org,userId,clientId,archived,writable,
  },[org,userId,clientId,historyPage,reload]);
  function discard(){return !dirty||window.confirm('Descartar as alterações locais do objetivo?');}
  function reset(){setEditing(null);setTitle('');setDue('');}
- function refresh(){if(writing.current||!discard())return;reset();setConflict(false);setUncertain(false);setMessage('');setPage(0);setHistoryPage(0);setReload(n=>n+1);}
+ function refresh(){if(writing.current||sharingPending||!discard())return;reset();setConflict(false);setUncertain(false);setMessage('');setPage(0);setHistoryPage(0);setReload(n=>n+1);}
  async function persist(goal:Objective|null,state:Objective['state'],values:{title:string;due_on:string|null}){
-  if(!db||writing.current||!ready||!writable||archived||conflict||uncertain)return;const valid=writes.current.begin();writing.current=true;setBusy(true);setMessage('');
+  if(!db||writing.current||sharingPending||!ready||!writable||archived||conflict||uncertain)return;const valid=writes.current.begin();writing.current=true;setBusy(true);setMessage('');
   try{const r=await db.rpc('aura_objective_save',{p_org:org,p_client:clientId,p_id:goal?.id||null,p_title:values.title,p_state:state,p_due:values.due_on,p_revision:goal?.revision||0});if(!valid())return;
    if(r.error){if(r.status===0||r.status>=500){setUncertain(true);setMessage('Não foi possível confirmar a gravação. Atualiza os objetivos antes de repetir.');return;}setMessage(careError(r.error));if(r.error.code==='PT409')setConflict(true);if(r.error.code==='42501'){setGoals([]);setReady(false);}return;}
    reset();if(!goal||state==='active')setFilter('active');setMessage(goal?'Objetivo atualizado.':'Objetivo criado.');setPage(0);setHistoryPage(0);setReload(n=>n+1);
@@ -44,8 +46,8 @@ export default function ClientObjectives({org,userId,clientId,archived,writable,
   if(state==='active'&&!window.confirm('Reabrir este objetivo? A conclusão ou cancelamento anterior mantém-se no histórico.'))return;
   void persist(goal,state,{title:goal.title,due_on:goal.due_on});
  }
- const disabled=busy||!ready||conflict||uncertain;
- return <section className="panel" aria-label="Objetivos de acompanhamento" aria-busy={loading}>
+ const disabled=busy||sharingPending||!ready||conflict||uncertain;
+ return <><section className="panel" aria-label="Objetivos de acompanhamento" aria-busy={loading}>
   <div className="aura-section-title"><h2>Objetivos de acompanhamento</h2><button type="button" className="outline" disabled={busy||loading} onClick={refresh}>Atualizar objetivos</button></div>
   <p>O foco geral mantém-se no plano. Acompanha aqui objetivos concretos, prazos e conclusões. Não introduzas dados clínicos reais nesta demonstração.</p>
   <label>Estado dos objetivos<select value={filter} disabled={disabled||dirty} onChange={e=>{setFilter(e.target.value);setPage(0);}}><option value="active">Em curso</option><option value="completed">Concluídos</option><option value="cancelled">Cancelados</option><option value="all">Todos</option></select></label>
@@ -54,5 +56,5 @@ export default function ClientObjectives({org,userId,clientId,archived,writable,
   {archived?<p>Aluno arquivado: objetivos apenas para consulta.</p>:!writable?<p>Permissão de consulta: a alteração exige acompanhamento com escrita.</p>:<form onSubmit={save}><h3>{editing?'Editar objetivo':'Novo objetivo'}</h3><label>Título do objetivo<input required maxLength={160} value={title} disabled={disabled} onChange={e=>setTitle(e.target.value)}/></label><label>Prazo do objetivo (opcional)<input type="date" min="2000-01-01" max="2100-12-31" value={due} disabled={disabled} onChange={e=>setDue(e.target.value)}/></label><div className="aura-quick-actions"><button disabled={disabled}>{editing?'Guardar alterações do objetivo':'Criar objetivo'}</button>{editing&&<button type="button" className="outline" disabled={busy} onClick={()=>{if(discard())reset();}}>Cancelar edição do objetivo</button>}</div></form>}
   {uncertain&&<p role="alert">O pedido pode ter sido guardado. O rascunho foi conservado; atualiza os objetivos e verifica a lista antes de repetir.</p>}{conflict&&<p role="alert">O objetivo foi alterado por outro pedido. O rascunho foi conservado; atualiza os objetivos antes de voltar a guardar.</p>}<p role="status">{message}</p>
   <details><summary>Histórico dos objetivos</summary><p>Ações e estados, sem copiar os textos anteriores.</p>{historyLoading?<p role="status">A carregar histórico dos objetivos...</p>:historyError?<p role="alert">{historyError}</p>:!events.length?<p>Sem eventos nesta página.</p>:<ul>{events.map(event=><li key={event.id}>{actionLabels[event.action]||'Objetivo alterado'} · #{event.objective_id.slice(0,8)} · Versão {event.revision} · {objectiveTimestamp(event.created_at)}</li>)}</ul>}<div className="aura-quick-actions"><button className="outline" disabled={busy||historyLoading||historyPage===0} onClick={()=>setHistoryPage(n=>n-1)}>Histórico anterior dos objetivos</button><button className="outline" disabled={busy||historyLoading||events.length<25} onClick={()=>setHistoryPage(n=>n+1)}>Mais histórico dos objetivos</button></div></details>
- </section>;
+ </section>{process.env.NEXT_PUBLIC_AURA_STUDENT_SHARING==='1'&&<StaffSharingPanel scope={{organizationId:org,clientId}} userId={userId} today={businessToday()} kind="goal" candidates={goals.map(g=>({id:g.id,label:g.title+' · v'+g.revision,sourceRevision:g.revision,contextRevision:null,fields:['due_on']}))} disabled={busy||dirty||!ready||!writable||archived||uncertain||conflict} onPending={setSharingPending}/>}</>;
 }
