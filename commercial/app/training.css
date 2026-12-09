@@ -1,0 +1,11 @@
+/* Reusable candidate style; import into the authorized app host when mounted.
+ * Keep controls within their actual content box, including nested fieldsets. */
+.aura-training-workspace{min-width:0;overflow-wrap:anywhere}
+.aura-training-workspace fieldset{min-width:0;border:1px solid #dfe8ea;border-radius:12px;padding:12px;margin:12px 0}
+.aura-training-workspace legend{max-width:100%;font-weight:650;white-space:normal}
+.aura-training-workspace input,.aura-training-workspace select,.aura-training-workspace textarea{min-width:0;max-width:100%;width:100%;font:inherit}
+.aura-training-workspace textarea{display:block;min-height:84px;padding:10px;border:1px solid #d0dcdf;border-radius:10px}
+.aura-training-workspace button{max-width:100%;white-space:normal;margin:4px 4px 4px 0}
+.aura-training-workspace details{margin:12px 0}
+.aura-training-workspace summary{cursor:pointer;padding:8px 0;font-weight:650}
+@media(max-width:450px){.aura-training-workspace{padding:12px}.aura-training-workspace fieldset{padding:6px}.aura-training-workspace button{padding:12px}.aura-training-workspace label{margin-bottom:10px}}
