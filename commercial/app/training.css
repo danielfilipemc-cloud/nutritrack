@@ -27,3 +27,5 @@
 .aura-rehearsal-nav a{color:inherit;border:1px solid transparent;border-radius:8px;display:inline-flex;align-items:center;padding:8px 10px;min-height:44px;text-decoration:none}
 .aura-rehearsal-nav a[aria-current="page"]{border-color:currentColor;font-weight:700;text-decoration:underline;text-underline-offset:4px}
 .aura-rehearsal-nav a:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+
+.aura-connected-hidden{display:none!important}
