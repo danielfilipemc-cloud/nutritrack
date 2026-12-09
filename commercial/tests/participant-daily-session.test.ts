@@ -206,7 +206,7 @@ test('professional assessment RPC binds current parent, recent MFA and independe
   await assert.rejects(save({...context,composition:null}));
   await login(f,7,0);const ro=[id(10),id(100),id(7)];assert.equal((await list(ro)).canWrite,false);await assert.rejects(save(context,id(9932),0,ro));
   await login(f,4,0);await assert.rejects(list([id(10),id(100),id(4)]));
-  const pupil=(await f.db.query('select * from aura_student_assessments($1,$2,0)',[id(10),id(100)])).rows;
+  const pupil=(await f.db.query<Record<string,unknown>>('select * from aura_student_assessments($1,$2,0)',[id(10),id(100)])).rows;
   assert.equal(pupil.length,1);assert.deepEqual(Object.keys(pupil[0]).sort(),['id','assessed_on','weight_kg','height_cm','waist_cm'].sort());
   await f.db.exec(`reset role;insert into public.staff_capabilities values('${id(10)}','${id(2)}','followup',true) on conflict do nothing;`);
   await login(f,2,0);assert.deepEqual((await list()).goals,[]);
