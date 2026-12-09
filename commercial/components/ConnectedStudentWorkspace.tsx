@@ -76,7 +76,7 @@ export default function ConnectedStudentWorkspace(){
   {status==='checking'&&<p role="status">A verificar sessão e acompanhamento…</p>}
   {status==='choose'&&<p>Seleciona um acompanhamento.</p>}
   {status==='empty'&&<p>Não tens um acompanhamento ativo nesta conta.</p>}
-  {status==='denied'&&<p role="alert">Não foi possível confirmar o acesso. Verifica a sessão e tenta novamente. Nenhuma gravação é confirmada por esta mensagem.</p>}
+  {status==='denied'&&<><p role="alert">Não foi possível confirmar o acesso. Verifica a sessão e tenta novamente. Nenhuma gravação é confirmada por esta mensagem.</p>{context&&<button type="button" className="outline" onClick={()=>{if(window.confirm('Abandonar o contexto local? Uma operação sem confirmação poderá ter sido gravada; consulta o histórico antes de repetir.'))clear();}}>Abandonar contexto local</button>}</>}
   {context&&<div hidden={status!=='ready'} className={status!=='ready'?'aura-connected-hidden':undefined}><ConnectedModules key={context.generation} context={context} onGuardChange={notify}/></div>}
  </main>;
 }
@@ -109,10 +109,10 @@ function ConnectedModules({context,onGuardChange}:{context:Context;onGuardChange
   <nav className="aura-nutrition-tabs" aria-label="Módulos do acompanhamento">{([['training','Treino'],['recovery','Recuperação'],['evolution','Evolução']] as const).map(([v,label])=><button type="button" className="outline" key={v} aria-pressed={area===v} onClick={()=>navigate(v)}>{label}</button>)}</nav>
   <p role="status">{message}</p>
   {loading?<p>A consultar planos disponibilizados…</p>:plans?<>
-   {plans.planIds.length===0?<p>Sem planos disponibilizados ou histórico de treino nesta conta.</p>:<label>Plano de treino<select value={planId??''} onChange={e=>{if(permit()){notify(clean());setPlanId(e.target.value||null);setMessage('');}}}><option value="">Selecionar plano</option>{plans.planIds.map((id,i)=><option value={id} key={id}>Plano {i+1}</option>)}</select></label>}
+   {plans.planIds.length===0?<p>Sem planos disponibilizados ou histórico de treino nesta conta.</p>:area!=='recovery'&&<label>Plano de treino<select value={planId??''} onChange={e=>{if(permit()){notify(clean());setPlanId(e.target.value||null);setMessage('');}}}><option value="">Selecionar plano</option>{plans.planIds.map((id,i)=><option value={id} key={id}>Plano {i+1}</option>)}</select></label>}
    {plans.hasMore&&<p>Primeiros 25 planos; poderão existir outros.</p>}
   </>:<p>Planos indisponíveis.</p>}
-  <button type="button" className="outline" disabled={loading} onClick={()=>{if(permit()){notify(clean());setAttempt(n=>n+1);}}}>Atualizar lista de planos</button>
+  <button type="button" className="outline" disabled={loading||area==='recovery'} onClick={()=>{if(permit()){notify(clean());setPlanId(null);setAttempt(n=>n+1);}}}>Atualizar lista de planos</button>
   {area==='training'&&training&&planId&&<TrainingWorkspace identityKey={identityKey} scope={scope} planId={planId} audience="student" today={day} transport={training} onGuardChange={notify}/>}
   {area==='recovery'&&<RecoveryWorkspace identityKey={identityKey} scope={scope} today={day} transport={ports.recovery} training={training&&planId?{planId,read:training.read}:undefined} onGuardChange={notify}/>}
   {area==='evolution'&&<PersonalEvolution identityKey={identityKey} scope={scope} today={day} planId={planId} trainingRead={training?.read??noTraining} recoveryRead={ports.recovery.readWindow} nutritionRangeRead={nutritionRangeRead} assessmentRead={ports.publishedAssessments}/>}
