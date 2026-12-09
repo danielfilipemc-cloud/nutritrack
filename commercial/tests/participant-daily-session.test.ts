@@ -223,7 +223,8 @@ test('explicit sharing publishes selected current fields only, binds recipient, 
  const {parseSharedResults}=await import('../lib/student-sharing');
  const f=await fixture(),scope={organizationId:id(10),clientId:id(100)},today=businessToday(),assessment=id(9950),staff=[id(10),id(100),id(2)],student=[id(10),id(100),id(4)];
  const rpc=async(name:string,args:unknown[]=[],p:unknown[]=staff)=>(await f.db.query<{x:any}>('select '+name+'('+[...p,...args].map((_,i)=>'$'+(i+1)).join(',')+') x',[...p,...args])).rows[0].x;
- const publish=(kind:string,source:string,expected:number,sourceRevision:number,contextRevision:number|null,fields:string[],active:boolean,request:number,p=staff)=>rpc('aura_share_staff_save_v1',[kind,source,expected,sourceRevision,contextRevision,fields,active,id(request)],p);
+ let recipient:{userId:string;linkedAt:string}|null=null;
+ const publish=(kind:string,source:string,expected:number,sourceRevision:number,contextRevision:number|null,fields:string[],active:boolean,request:number,p=staff)=>rpc('aura_share_staff_save_v1',[kind,source,expected,sourceRevision,contextRevision,fields,active,id(request),active?recipient?.userId:null,active?recipient?.linkedAt:null],p);
  const pupil=()=>rpc('aura_student_shared_results_v1',[],student);
  const protocol={device:'Synthetic equipment',protocol:'Synthetic internal protocol',conditions:'followed'};
  const body={contractVersion:1,scope,assessmentId:assessment,assessmentRevision:1,day:today,values:{weight_kg:80,height_cm:175,waist_cm:90},methods:{weight_kg:null,height_cm:null,waist_cm:null},composition:{...protocol,method:'bia',bodyFatPct:24.5,fatMassKg:19.6,fatFreeMassKg:60.4,leanSoftTissueKg:null},revision:1};
@@ -239,6 +240,8 @@ test('explicit sharing publishes selected current fields only, binds recipient, 
   await rpc('aura_professional_assessment_save_v1',[assessment,id(9951),0,JSON.stringify(body)]);
   await login(f);assert.deepEqual(await pupil(),[]);await assert.rejects(rpc('aura_share_staff_list_v1',['goal'],student));
   await login(f,2,0);
+  recipient=(await rpc('aura_share_staff_list_v1',['composition'])).recipient;assert.equal(recipient?.userId,id(4));
+  const correctRecipient=recipient;recipient={userId:id(8),linkedAt:recipient!.linkedAt};await assert.rejects(publish('composition',assessment,0,1,1,['bodyFatPct'],true,9952));recipient=correctRecipient;
   await assert.rejects(publish('composition',assessment,0,1,1,['device'],true,9952));
   await assert.rejects(publish('composition',assessment,0,1,1,['leanSoftTissueKg'],true,9952));
   assert.equal((await publish('goal',goal,0,1,null,[],true,9953)).revision,1);
