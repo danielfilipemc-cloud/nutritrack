@@ -28,7 +28,7 @@ test('verified linked account sees independently scoped published summary and no
  await page.goto(path);
  const summary=page.getByRole('region',{name:'Resumo pessoal autenticado'});
  await expect(summary).toContainText('80 kg');await expect(summary).toContainText('Sem refeições registadas hoje.');
- await expect(summary).toContainText('Treino, recuperação e evolução integrada ainda não estão disponíveis');
+ if(process.env.NEXT_PUBLIC_AURA_CONNECTED_STUDENT==='1')await expect(summary.getByRole('link',{name:'Abrir treino, recuperação e evolução'})).toBeVisible();else await expect(summary).toContainText('Treino, recuperação e evolução integrada ainda não estão disponíveis');
  expect(calls.filter(c=>c.name==='aura_student_session_requirement').length).toBeGreaterThanOrEqual(2);
  expect(calls.filter(c=>['aura_student_nutrition_diary','aura_student_assessments'].includes(c.name)).every(c=>c.args.p_org===A&&c.args.p_client===C)).toBe(true);
  expect(calls.every(c=>['aura_student_session_requirement','aura_student_nutrition_diary','aura_student_assessments'].includes(c.name))).toBe(true);
