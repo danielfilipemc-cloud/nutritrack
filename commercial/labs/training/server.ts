@@ -43,13 +43,20 @@ async function main(){
   const json=(status:number,body:unknown)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(body));};
   try{
    if(req.headers.host!=='127.0.0.1:'+port){json(403,{});return;}
-   if(req.method==='GET'&&(req.url==='/professional'||req.url==='/student'||req.url==='/recovery'||req.url==='/overview')){res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'"});res.end('<!doctype html><html lang="pt"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Treino — ensaio local</title><link rel="stylesheet" href="/fixture.css"><main id="root"></main><script src="/fixture.js"></script></html>');return;}
+   if(req.method==='GET'&&(req.url==='/professional'||req.url==='/student'||req.url==='/recovery'||req.url==='/overview'||req.url==='/evolution')){res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'"});res.end('<!doctype html><html lang="pt"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Treino — ensaio local</title><link rel="stylesheet" href="/fixture.css"><main id="root"></main><script src="/fixture.js"></script></html>');return;}
    if(req.method==='GET'&&req.url==='/fixture.js'){res.writeHead(200,{'Content-Type':'text/javascript'});res.end(js);return;}
    if(req.method==='GET'&&req.url==='/fixture.css'){res.writeHead(200,{'Content-Type':'text/css'});res.end(css+'\nmain{max-width:900px;margin:auto;padding:12px}fieldset{min-width:0}input,select,textarea{max-width:100%;box-sizing:border-box}');return;}
    const url=new URL(req.url??'/','http://127.0.0.1:'+port);
    if(url.pathname==='/fixture/assessment/published'){
     if(req.method!=='GET'||url.search){json(403,{});return;}
     const rows=(await nutrition.db.query('select id,assessed_on::text,weight_kg::float8,height_cm::float8,waist_cm::float8 from aura_student_assessments($1,$2,0)',[scope.organizationId,scope.clientId])).rows;
+    json(200,rows);return;
+   }
+   if(url.pathname==='/fixture/nutrition/range'){
+    const days=Number(url.searchParams.get('days'));
+    if(req.method!=='GET'||![7,30,90].includes(days)||[...url.searchParams.keys()].length!==1){json(403,{});return;}
+    // Bounded single-statement rehearsal, fixed actor; reuse the existing own-account RPC for every civil day.
+    const rows=(await nutrition.db.query('select ($3::date-i)::text day,aura_student_nutrition_diary($1,$2,$3::date-i,null) page from generate_series(0,$4::int-1) i order by day',[scope.organizationId,scope.clientId,today,days])).rows;
     json(200,rows);return;
    }
    if(url.pathname==='/fixture/nutrition/day'){

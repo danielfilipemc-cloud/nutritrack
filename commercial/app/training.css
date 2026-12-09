@@ -13,3 +13,8 @@
 .aura-personal-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px;margin:16px 0}
 .aura-personal-grid>section{min-width:0;border:1px solid #dfe8ea;border-radius:12px;padding:12px}
 .aura-personal-grid a{display:inline-block;padding:8px 0;text-decoration:underline}
+
+.aura-evolution-chart{min-width:0;color:inherit}
+.aura-evolution-chart svg{display:block;width:100%;height:auto;max-width:520px}
+.aura-evolution-chart table{width:100%;table-layout:fixed}
+.aura-personal-grid select{display:block;max-width:100%;width:100%}
