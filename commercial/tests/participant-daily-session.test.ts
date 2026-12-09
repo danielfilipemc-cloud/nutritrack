@@ -31,7 +31,7 @@ test('authenticated overview uses actual role-bound session, links, private diar
  };
  const signal=()=>new AbortController().signal;
  try{
-  await f.db.exec(`reset role;insert into assessments(id,organization_id,client_id,recorded_by,assessed_on,weight_kg,student_visible) values('${id(9850)}','${id(10)}','${id(100)}','${id(2)}','${today}',80,true),('${id(9851)}','${id(10)}','${id(100)}','${id(2)}','${today}',79,false);`);
+  await f.db.exec(`reset role;select set_config('request.jwt.claim.sub','',false);select set_config('request.jwt.claims','{}',false);insert into assessments(id,organization_id,client_id,recorded_by,assessed_on,weight_kg,student_visible) values('${id(9850)}','${id(10)}','${id(100)}','${id(2)}','${today}',80,true),('${id(9851)}','${id(10)}','${id(100)}','${id(2)}','${today}',79,false);`);
   await login(f);await call(f,'aura_student_nutrition_meal_save',[JSON.stringify(personalCommand(9852))]);
   const discovered=await discoverStudentOverviewScopes(port,signal());assert.deepEqual(discovered,{userId:id(4),scopes:[scope]});
   const result=await loadStudentOverview(port,id(4),scope,today,signal());
@@ -42,5 +42,52 @@ test('authenticated overview uses actual role-bound session, links, private diar
   await assert.rejects(loadStudentOverview(port,id(4),scope,today,signal()));
   await f.db.exec(`reset role;update auth.sessions set created_at=now()-interval '1 day' where user_id='${id(4)}';update client_users set revoked_at=now() where user_id='${id(4)}';`);await login(f);
   await assert.rejects(loadStudentOverview(port,id(4),scope,today,signal()));
+ }finally{await f.db.close();}
+});
+
+test('student module RPCs bind actor and session, deny staff/foreign/expired access, and preserve own receipts',async()=>{
+ const {parseTrainingPlan,trainingSlots}=await import('../lib/training-contract');
+ const {trainingCatalogVersion}=await import('../lib/training-catalog');
+ const {parseRecoveryDay,recoveryScaleVersion}=await import('../lib/recovery-contract');
+ const f=await fixture(),scope={organizationId:id(10),clientId:id(100)},today=businessToday(),planId=id(9870);
+ const plan=parseTrainingPlan({contractVersion:1,catalogVersion:trainingCatalogVersion,scope,planId,revision:1,title:'Synthetic plan',from:'2000-01-01',to:'2100-12-31',sessions:[{id:id(9871),title:'Synthetic session',blocks:[{id:id(9872),title:'Synthetic block',kind:'single',rounds:1,restSeconds:90,items:[{id:id(9873),exerciseId:'squat',mode:'reps',counting:'total',target:{min:8,max:12},loadKg:5,rir:2}]}]}]});
+ const execution={contractVersion:1,scope,requestId:id(9876),planId,planRevision:1,sessionId:id(9871),performedOn:today,outcome:'completed',note:null,results:trainingSlots(plan.sessions[0]).map(s=>({...s,status:'performed',amount:9,loadKg:5,rir:2}))};
+ const body=parseRecoveryDay({contractVersion:1,scaleVersion:recoveryScaleVersion,scope,day:today,sleepMinutes:420,napMinutes:null,sleepQuality:3,fatigue:2,soreness:null,recovery:null},scope,today);
+ const params=[scope.organizationId,scope.clientId,id(4)];
+ const rpc=async(name:string,args:unknown[]=[],p:unknown[]=params)=>(await f.db.query<{x:any}>('select '+name+'('+[...p,...args].map((_,i)=>'$'+(i+1)).join(',')+') x',[...p,...args])).rows[0].x;
+ const plans=()=>rpc('aura_student_training_plans_v1');
+ const trainRead=()=>rpc('aura_student_training_read_v1',[planId]);
+ const trainRecord=(b:unknown=execution)=>rpc('aura_student_training_record_v1',[planId,id(9876),2,JSON.stringify(b)]);
+ const recoverRead=()=>rpc('aura_student_recovery_day_v1',[today]);
+ const recoverWrite=(rev:number,request:number,b:unknown)=>rpc('aura_student_recovery_write_v1',[today,rev,id(request),b===null?null:JSON.stringify(b)]);
+ try{
+  await f.db.exec("reset role;select set_config('request.jwt.claim.sub','',false);select set_config('request.jwt.claims','{}',false);");
+  for(const name of ['training-native-v1.sql','recovery-personal-v1.sql','student-training-recovery-rpc-v1.sql'])await f.db.exec('begin;'+await readFile(new URL('../supabase/review/'+name,import.meta.url),'utf8')+'commit;');
+  await f.db.exec(`insert into public.client_assignments values('${id(10)}','${id(100)}','${id(2)}');insert into app_private.training_capabilities_v1 values('${id(10)}','${id(2)}',true);`);
+  const seed=async(op:string,n:number,expected:number,b:unknown)=>f.db.query('select app_private.training_write_v1($1,$2,$3,$4,$5,$6,$7,$8::jsonb)',[scope.organizationId,scope.clientId,id(2),id(n),planId,op,expected,JSON.stringify(b)]);
+  await seed('save-draft',9874,0,plan);
+  await login(f);assert.deepEqual(await plans(),{planIds:[],hasMore:false});assert.equal((await trainRead()).active,null);
+  await f.db.exec('reset role');await seed('publish',9875,1,{recipientUserId:id(4)});
+  await login(f);assert.deepEqual(await plans(),{planIds:[planId],hasMore:false});assert.deepEqual((await trainRead()).active.plan,plan);assert.equal(Object.hasOwn(await trainRead(),'draft'),false);
+  await assert.rejects(trainRecord({...execution,actorId:id(2)}));
+  await assert.rejects(trainRecord({...execution,note:' '.repeat(501)}));
+  assert.equal((await trainRecord()).executionId,id(9876));assert.equal((await trainRecord()).replayed,true);
+  await assert.rejects(trainRecord({...execution,note:'Different'}));assert.equal((await trainRead()).executions.length,1);
+  assert.deepEqual(await recoverRead(),{revision:0,body:null});
+  assert.equal((await recoverWrite(0,9880,body)).revision,1);assert.equal((await recoverWrite(0,9880,body)).replayed,true);
+  assert.equal((await rpc('aura_student_recovery_window_v1',[today,7])).length,1);
+  for(const n of [1,2,8]){await login(f,n);await assert.rejects(plans());await assert.rejects(recoverRead());await assert.rejects(trainRecord());await assert.rejects(recoverWrite(1,9881,null));}
+  await login(f);await assert.rejects(rpc('aura_student_recovery_day_v1',[today],[id(10),id(101),id(4)]));
+  await assert.rejects(rpc('aura_student_recovery_day_v1',[today],[id(10),id(100),id(8)]));
+  await assert.rejects(f.db.query('select * from app_private.recovery_days_v1'));
+  await assert.rejects(f.db.query('select app_private.recovery_read_day_v1($1,$2,$3,$4)',[...params,today]));
+  await f.asStudent(4);await assert.rejects(plans());await assert.rejects(recoverRead());
+  await f.db.exec(`reset role;update auth.sessions set created_at=now()-interval '31 days' where user_id='${id(4)}';`);await login(f);
+  await assert.rejects(trainRead());await assert.rejects(recoverWrite(1,9881,null));
+  await f.db.exec(`reset role;update auth.sessions set created_at=now()-interval '1 day' where user_id='${id(4)}';`);await login(f);
+  assert.equal((await recoverWrite(1,9881,null)).removed,true);assert.equal((await recoverWrite(1,9881,null)).replayed,true);assert.deepEqual(await recoverRead(),{revision:2,body:null});
+  await f.db.exec(`reset role;update client_users set revoked_at=now() where user_id='${id(4)}';`);await login(f);
+  await assert.rejects(plans());await assert.rejects(trainRecord());await assert.rejects(recoverRead());
+  await f.db.exec('reset role;set role anon');await assert.rejects(recoverRead());
  }finally{await f.db.close();}
 });

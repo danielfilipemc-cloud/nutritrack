@@ -38,7 +38,7 @@ test('verified linked account sees independently scoped published summary and no
  await expect(summary).toContainText('Nutrição indisponível neste momento.');await expect(summary).toContainText('80 kg');
  await page.route('**/rpc/aura_student_session_requirement',r=>reply(r,{...good,satisfied:false,reason:'mfa-required'}));
  await page.getByRole('button',{name:'Atualizar acompanhamento'}).click();
- await expect(page.getByRole('alert')).toContainText('Não foi possível confirmar o acesso.');
+ await expect(page.getByRole('alert').filter({hasText:'Não foi possível confirmar o acesso.'})).toBeVisible();
  await expect(summary).toHaveCount(0);await expect(page.getByText('80 kg',{exact:true})).toHaveCount(0);
 });
 test('revocation during a read suppresses successful data and foreign scope is never inferred',async({page})=>{
@@ -47,7 +47,7 @@ test('revocation during a read suppresses successful data and foreign scope is n
  await page.route('**/rest/v1/client_users**',r=>reply(r,linked?[link()]:[]));
  await page.route('**/rpc/aura_student_assessments',r=>{linked=false;return reply(r,[{id:D,assessed_on:today,weight_kg:80,height_cm:175,waist_cm:null}]);});
  await page.goto(path);
- await expect(page.getByRole('alert')).toContainText('Não foi possível confirmar o acesso.');
+ await expect(page.getByRole('alert').filter({hasText:'Não foi possível confirmar o acesso.'})).toBeVisible();
  await expect(page.getByRole('region',{name:'Resumo pessoal autenticado'})).toHaveCount(0);
  await expect(page.getByText('80 kg',{exact:true})).toHaveCount(0);
 });
