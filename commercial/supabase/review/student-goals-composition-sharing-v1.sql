@@ -60,8 +60,8 @@ declare actor uuid:=app_private.share_staff_actor_v1(p_org,p_client,p_user,p_kin
 begin
  begin perform app_private.share_staff_actor_v1(p_org,p_client,p_user,p_kind,true);writable:=true;exception when insufficient_privilege then writable:=false;end;
  if writable then select jsonb_build_object('userId',l.user_id,'linkedAt',l.linked_at) into recipient from public.client_users l join auth.users u on u.id=l.user_id where l.organization_id=p_org and l.client_id=p_client and l.revoked_at is null and u.email_confirmed_at is not null and (u.banned_until is null or u.banned_until<=statement_timestamp());end if;
- select coalesce(jsonb_agg(jsonb_build_object('sourceId',e.source_id,'revision',e.revision,'sourceRevision',e.source_revision,'contextRevision',e.context_revision,'fields',e.fields,'active',e.active,'visible',app_private.share_projection_v1(e) is not null) order by e.source_id),'[]'::jsonb) into result
- from (select distinct on(source_id) s.* from app_private.student_share_events_v1 s where organization_id=p_org and client_id=p_client and kind=p_kind order by source_id,revision desc limit 101) e;
+ select coalesce(jsonb_agg(jsonb_build_object('sourceId',e.source_id,'revision',e.revision,'sourceRevision',e.source_revision,'contextRevision',e.context_revision,'fields',e.fields,'active',e.active,'visible',app_private.share_projection_v1(e.event) is not null) order by e.source_id),'[]'::jsonb) into result
+ from (select distinct on(source_id) s.*,s as event from app_private.student_share_events_v1 s where organization_id=p_org and client_id=p_client and kind=p_kind order by source_id,revision desc limit 101) e;
  return jsonb_build_object('items',case when jsonb_array_length(result)>100 then result-100 else result end,'hasMore',jsonb_array_length(result)>100,'canWrite',writable,'recipient',recipient);
 end;$fn$;
 create function app_private.share_staff_save_v1(p_org uuid,p_client uuid,p_user uuid,p_kind text,p_source uuid,p_expected integer,p_source_revision bigint,p_context_revision integer,p_fields text[],p_active boolean,p_request uuid,p_recipient uuid,p_linked_at timestamptz)
@@ -101,8 +101,8 @@ returns jsonb language plpgsql stable security definer set search_path='' as $fn
 declare actor uuid:=app_private.student_module_actor_v1(p_org,p_client,p_user,false);result jsonb;
 begin
  select coalesce(jsonb_agg(x.item order by x.item->>'kind',x.item->>'sourceId'),'[]'::jsonb) into result from (
- select app_private.share_projection_v1(e) item from (select distinct on(kind,source_id) s.* from app_private.student_share_events_v1 s where organization_id=p_org and client_id=p_client order by kind,source_id,revision desc) e where e.recipient=actor
- ) x where x.item is not null;
+ select q.item from (select app_private.share_projection_v1(e.event) item from (select distinct on(kind,source_id) s.*,s as event from app_private.student_share_events_v1 s where organization_id=p_org and client_id=p_client order by kind,source_id,revision desc) e where e.recipient=actor) q where q.item is not null limit 101
+ ) x;
  if jsonb_array_length(result)>100 then raise exception using errcode='54000',message='Share list exceeds review limit';end if;
  return result;
 end;$fn$;
