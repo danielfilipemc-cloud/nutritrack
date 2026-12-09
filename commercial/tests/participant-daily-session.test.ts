@@ -31,7 +31,7 @@ test('authenticated overview uses actual role-bound session, links, private diar
  };
  const signal=()=>new AbortController().signal;
  try{
-  await f.db.exec(`reset role;insert into assessments(id,organization_id,client_id,recorded_by,assessed_on,weight_kg,student_visible) values('${id(9850)}','${id(10)}','${id(100)}','${id(2)}','${today}',80,true),('${id(9851)}','${id(10)}','${id(100)}','${id(2)}','${today}',79,false);`);
+  await f.db.exec(`reset role;select set_config('request.jwt.claim.sub','',false);select set_config('request.jwt.claims','{}',false);insert into assessments(id,organization_id,client_id,recorded_by,assessed_on,weight_kg,student_visible) values('${id(9850)}','${id(10)}','${id(100)}','${id(2)}','${today}',80,true),('${id(9851)}','${id(10)}','${id(100)}','${id(2)}','${today}',79,false);`);
   await login(f);await call(f,'aura_student_nutrition_meal_save',[JSON.stringify(personalCommand(9852))]);
   const discovered=await discoverStudentOverviewScopes(port,signal());assert.deepEqual(discovered,{userId:id(4),scopes:[scope]});
   const result=await loadStudentOverview(port,id(4),scope,today,signal());
