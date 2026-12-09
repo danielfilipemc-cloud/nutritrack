@@ -6,6 +6,8 @@ import {fileURLToPath} from 'node:url';
 import {foundationFixture,id} from '../../tests/foundation-fixture';
 import {prepareTrainingWrite} from '../../lib/training-write';
 import {parseTrainingRead} from '../../lib/training-read';
+import {parseRecoveryCommand} from '../../lib/recovery-contract';
+import {dailyCareContext} from '../../lib/daily-care-context';
 const require=createRequire(import.meta.url),tsxRequire=createRequire(require.resolve('tsx'));
 const {build}=tsxRequire('esbuild') as {build:(options:Record<string,unknown>)=>Promise<{outputFiles:{text:string}[]}>};
 const root=new URL('../../',import.meta.url),scope={organizationId:id(10),clientId:id(100)},planId=id(700),today='2026-12-09',port=3198;
@@ -15,17 +17,39 @@ async function main(){
  const css=(await readFile(new URL('app/style.css',root),'utf8'))+'\n'+await readFile(new URL('app/training.css',root),'utf8');
  const db=(await foundationFixture()).db;
  await db.exec(await readFile(new URL('supabase/review/training-native-v1.sql',root),'utf8'));
+ await db.exec(await readFile(new URL('supabase/review/recovery-daily-v1.sql',root),'utf8'));
  await db.exec(`insert into public.client_users(organization_id,client_id,user_id) values('${id(10)}','${id(100)}','${id(4)}');
  insert into public.client_assignments values('${id(10)}','${id(100)}','${id(2)}');
- insert into app_private.training_capabilities_v1 values('${id(10)}','${id(2)}',true);`);
+ insert into app_private.training_capabilities_v1 values('${id(10)}','${id(2)}',true);
+ insert into app_private.recovery_capabilities_v1 values('${id(10)}','${id(2)}');
+ insert into public.assessments(id,organization_id,client_id,recorded_by,assessed_on,weight_kg) values('${id(990)}','${id(10)}','${id(100)}','${id(2)}','${today}',80);`);
  const server=createServer(async(req,res)=>{
   res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');
   const json=(status:number,body:unknown)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(body));};
   try{
    if(req.headers.host!=='127.0.0.1:'+port){json(403,{});return;}
-   if(req.method==='GET'&&(req.url==='/professional'||req.url==='/student')){res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'"});res.end('<!doctype html><html lang="pt"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Treino — ensaio local</title><link rel="stylesheet" href="/fixture.css"><main id="root"></main><script src="/fixture.js"></script></html>');return;}
+   if(req.method==='GET'&&(['/professional','/student','/recovery/student','/recovery/professional'].includes(req.url??''))){res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'"});res.end('<!doctype html><html lang="pt"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Treino — ensaio local</title><link rel="stylesheet" href="/fixture.css"><main id="root"></main><script src="/fixture.js"></script></html>');return;}
    if(req.method==='GET'&&req.url==='/fixture.js'){res.writeHead(200,{'Content-Type':'text/javascript'});res.end(js);return;}
    if(req.method==='GET'&&req.url==='/fixture.css'){res.writeHead(200,{'Content-Type':'text/css'});res.end(css+'\nmain{max-width:900px;margin:auto;padding:12px}fieldset{min-width:0}input,select,textarea{max-width:100%;box-sizing:border-box}');return;}
+   const recovery=/^\/fixture\/recovery\/(student|professional)\/(read|write|context)$/.exec(req.url??'');
+   if(recovery){
+    const student=recovery[1]==='student',actor=id(student?4:2),studentUserId=id(4),audience=student?'student':'professional';
+    const identity={scope,studentUserId,actorId:actor,audience:audience as 'student'|'professional',today};
+    const envelope={scope,studentUserId,actorId:actor,audience:identity.audience};
+    const readDay=async()=> (await db.query<{value:unknown}>('select app_private.recovery_read_day_v1($1,$2,$3,$4,$5,$6) value',[scope.organizationId,scope.clientId,studentUserId,actor,student,today])).rows[0].value;
+    if(req.method==='GET'&&recovery[2]==='read'&&student){json(200,await readDay());return;}
+    if(req.method==='GET'&&recovery[2]==='context'){
+     const training=(await db.query<{value:unknown}>('select app_private.training_read_v1($1,$2,$3,$4,$5) value',[scope.organizationId,scope.clientId,actor,planId,student])).rows[0].value;
+     // Only fixed synthetic staff fixture has the assessment source. This is
+     // not a real authorization implementation and never ships raw rows to UI.
+     const measurement=student?undefined:{...envelope,more:false,data:(await db.query('select id,organization_id,client_id,assessed_on::text,weight_kg::float8,height_cm::float8,waist_cm::float8,superseded_at from public.assessments where organization_id=$1 and client_id=$2 and assessed_on=$3',[scope.organizationId,scope.clientId,today])).rows};
+     json(200,dailyCareContext(identity,today,{training:{...envelope,planId,data:training},assessment:measurement,recovery:{...envelope,data:await readDay()}}));return;
+    }
+    if(!student||recovery[2]!=='write'||req.method!=='POST'||req.headers.origin!=='http://127.0.0.1:'+port){json(403,{});return;}
+    let body='';for await(const chunk of req){body+=chunk;if(body.length>4096){json(413,{});return;}}
+    const c=parseRecoveryCommand(JSON.parse(body),{scope,studentUserId,today});if(c.entry.day!==today){json(400,{});return;}
+    const v=c.entry;json(200,(await db.query<{value:unknown}>('select app_private.recovery_save_v1($1,$2,$3,$4,$5,$6,$7,$8::jsonb) value',[scope.organizationId,scope.clientId,actor,c.requestId,v.day,c.expectedRevision,v.sharedWith,JSON.stringify(v.answers)])).rows[0].value);return;
+   }
    const m=/^\/fixture\/(professional|student)\/(read|write)$/.exec(req.url??'');if(!m){json(404,{});return;}
    const student=m[1]==='student',actor=id(student?4:2);
    const read=async()=> (await db.query<{value:unknown}>('select app_private.training_read_v1($1,$2,$3,$4,$5) value',[scope.organizationId,scope.clientId,actor,planId,student])).rows[0].value;

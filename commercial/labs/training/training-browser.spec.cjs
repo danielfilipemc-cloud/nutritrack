@@ -41,5 +41,17 @@ test('native training editors exercise real synthetic SQL draft publication exec
  expect(await pupil.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2)).toBe(true);
  expect(await student.evaluate(el=>el.scrollWidth<=el.clientWidth+2)).toBe(true);
  expect(await staff.evaluate(el=>el.scrollWidth<=el.clientWidth+2)).toBe(true);
+ await page.goto('/recovery/professional');await pupil.goto('http://127.0.0.1:3198/recovery/student');
+ const staffCare=page.getByRole('region',{name:'Contexto diário de acompanhamento'}),pupilCare=pupil.getByRole('region',{name:'Contexto diário de acompanhamento'}),recovery=pupil.getByRole('region',{name:'Recuperação',exact:true});
+ await expect(staffCare).toContainText('1 registo');await expect(staffCare).toContainText('80 kg');await expect(staffCare).toContainText('Sem respostas disponíveis neste contexto.');
+ await expect(recovery.getByRole('checkbox')).not.toBeChecked();await recovery.getByLabel('Sono estimado na última noite (minutos)').fill('420');await recovery.getByLabel('Fadiga sentida').selectOption('medium');
+ pupil.once('dialog',d=>d.accept());await recovery.getByRole('button',{name:'Validar registo'}).click();await expect(recovery).toContainText('Registo confirmado.');
+ await pupil.getByRole('button',{name:'Atualizar contexto diário'}).click();await expect(pupilCare).toContainText('7 h 0 min');await expect(pupilCare).toContainText('Fonte não disponibilizada.');
+ await page.getByRole('button',{name:'Atualizar contexto diário'}).click();await expect(staffCare).toContainText('Sem respostas disponíveis neste contexto.');
+ await recovery.getByRole('checkbox').check();pupil.on('dialog',d=>d.accept());await recovery.getByRole('button',{name:'Validar registo'}).click();await expect(recovery).toContainText('Registo confirmado.');
+ await page.getByRole('button',{name:'Atualizar contexto diário'}).click();await expect(staffCare).toContainText('7 h 0 min');await expect(staffCare).toContainText('Moderado');
+ await recovery.getByRole('checkbox').uncheck();await recovery.getByRole('button',{name:'Validar registo'}).click();await expect(recovery).toContainText('Registo confirmado.');
+ await page.getByRole('button',{name:'Atualizar contexto diário'}).click();await expect(staffCare).toContainText('Sem respostas disponíveis neste contexto.');await expect(staffCare).not.toContainText('7 h 0 min');
+ expect(await pupil.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2)).toBe(true);
  await pupil.close();
 });
