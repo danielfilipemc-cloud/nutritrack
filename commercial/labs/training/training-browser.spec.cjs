@@ -1,5 +1,6 @@
 const {test,expect}=require('@playwright/test');
 test('native training editors exercise real synthetic SQL draft publication execution and feedback',async({browser,page})=>{
+ test.setTimeout(90000);
  await page.setViewportSize({width:320,height:900});await page.goto('/professional');const staff=page.getByRole('region',{name:'Treino nativo'});
  const pupil=await browser.newPage({viewport:{width:320,height:900}});await pupil.goto('http://127.0.0.1:3198/student');const student=pupil.getByRole('region',{name:'Treino nativo'});
  await expect(pupil.getByRole('link',{name:'Treino',exact:true})).toHaveAttribute('aria-current','page');
@@ -105,6 +106,42 @@ test('native training editors exercise real synthetic SQL draft publication exec
  await pupil.getByRole('link',{name:'Resumo',exact:true}).click();
  await expect(trainSummary).toContainText('1 sessão registada hoje');await expect(recoverySummary).toContainText('Sono declarado: 7 h 30 min.');
  await expect(recoverySummary).toContainText('1/7 dias com registo.');
+ await pupil.getByRole('link',{name:'Evolução',exact:true}).click();
+ const evolution=pupil.getByRole('region',{name:'Evolução pessoal',exact:true});
+ const et=evolution.getByRole('region',{name:'Evolução do treino'}),en=evolution.getByRole('region',{name:'Evolução da nutrição'}),er=evolution.getByRole('region',{name:'Evolução da recuperação'}),ea=evolution.getByRole('region',{name:'Evolução das avaliações'});
+ await expect(et).toContainText('1 sessões registadas · 1 dias · 1 séries/lados realizados.');
+ await expect(en).toContainText('1/7 dias com refeições registadas');
+ await expect(en).toContainText('101 kcal');
+ await expect(er).toContainText('Sono médio declarado: 7 h 30 min');
+ await expect(ea).toContainText('1 avaliações publicadas carregadas');
+ await expect(ea.getByRole('img',{name:/Peso/})).toBeVisible();
+ await expect(evolution.getByRole('img')).toHaveCount(4);
+ await expect(page.getByRole('link',{name:'Evolução',exact:true})).toHaveCount(0);
+ await et.getByLabel('Indicador de treino').selectOption('volume');
+ await expect(et.getByRole('img',{name:/Séries\/lados realizados/})).toBeVisible();
+ await ea.getByLabel('Indicador físico').selectOption('waist');
+ await expect(ea.getByRole('img',{name:/Cintura/})).toBeVisible();
+ for(const period of ['30','90']){
+  await evolution.getByLabel('Período da evolução pessoal').selectOption(period);
+  await expect(en).toContainText('1/'+period+' dias com refeições registadas');
+  await expect(er).toContainText('1/'+period+' dias com registo pessoal.');
+  await expect(et).toContainText('1 sessões registadas');
+  await expect(ea).toContainText('1 avaliações publicadas carregadas');
+ }
+ await pupil.route('**/fixture/nutrition/range?*',route=>route.fulfill({status:403,contentType:'application/json',body:'{}'}));
+ await evolution.getByRole('button',{name:'Atualizar evolução pessoal'}).click();
+ await expect(en).toContainText('Evolução nutricional indisponível.');
+ await expect(en.getByRole('img')).toHaveCount(0);
+ await expect(er).toContainText('1/90 dias com registo pessoal.');
+ await expect(ea).toContainText('1 avaliações publicadas carregadas');
+ await pupil.unroute('**/fixture/nutrition/range?*');
+ await evolution.getByRole('button',{name:'Atualizar evolução pessoal'}).click();
+ await expect(en).toContainText('101 kcal');
+ expect(await pupil.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2)).toBe(true);
+ await evolution.screenshot({path:'.aura-integration/evolution-320.png'});
+ await pupil.setViewportSize({width:1440,height:1000});await evolution.screenshot({path:'.aura-integration/evolution-1440.png'});
+ await pupil.setViewportSize({width:320,height:900});
+ await pupil.getByRole('link',{name:'Resumo',exact:true}).click();await expect(recoverySummary).toContainText('7 h 30 min');
  await pupil.route('**/fixture/student/read',denyTraining);
  await overview.getByRole('button',{name:'Atualizar resumo'}).click();
  await expect(trainSummary).toContainText('Treino indisponível neste momento.');await expect(trainSummary).not.toContainText('1 sessão registada hoje');
