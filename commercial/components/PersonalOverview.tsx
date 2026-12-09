@@ -3,7 +3,7 @@ import {useEffect,useState} from 'react';
 import {personalTrainingOverview,personalRecoveryOverview} from '../lib/personal-overview';
 import type {TrainingScope} from '../lib/training-contract';
 
-type Source<T>={status:'loading'|'unavailable'}|{status:'ready';value:T};
+type Source<T>={status:'loading'}|{status:'unavailable'}|{status:'ready';value:T};
 type Props={identityKey:string;scope:TrainingScope;today:string;planId:string;
  trainingRead:(signal:AbortSignal)=>Promise<unknown>;
  recoveryRead:(end:string,days:7|28,signal:AbortSignal)=>Promise<unknown>;
