@@ -23,16 +23,16 @@ export function useAuthCaptcha(active=true){
  const currentGeneration=useRef(0),ticket=useRef(createCaptchaTicket()),[ready,setReady]=useState(false),[generation,setGeneration]=useState(0);
  const invalidate=useCallback(()=>{ticket.current.clear();setReady(false);},[]);
  const reset=useCallback(()=>{currentGeneration.current++;invalidate();setGeneration(currentGeneration.current);},[invalidate]);
- const accept=useCallback((token:string,g:number)=>{if(g===currentGeneration.current)setReady(ticket.current.accept(token));},[]);
+ const accept=useCallback((token:string,g:number)=>{if(g!==currentGeneration.current)return false;const valid=ticket.current.accept(token);setReady(valid);return valid;},[]);
  const invalidateGeneration=useCallback((g:number)=>{if(g===currentGeneration.current)invalidate();},[invalidate]);
- useEffect(()=>{if(!required)return;const clear=()=>reset();const visible=()=>{if(document.visibilityState==='hidden')clear();};window.addEventListener('pagehide',clear);document.addEventListener('visibilitychange',visible);return()=>{window.removeEventListener('pagehide',clear);document.removeEventListener('visibilitychange',visible);ticket.current.clear();};},[required,reset]);
+ useEffect(()=>{if(!required){invalidate();return;}const clear=()=>reset();const visible=()=>{if(document.visibilityState==='hidden')clear();};window.addEventListener('pagehide',clear);document.addEventListener('visibilitychange',visible);return()=>{window.removeEventListener('pagehide',clear);document.removeEventListener('visibilitychange',visible);ticket.current.clear();};},[required,reset,invalidate]);
  function take():{ok:true;token?:string}|{ok:false}{
   if(!required)return {ok:true};
   const token=ticket.current.take();reset();return token===null?{ok:false}:{ok:true,token};
  }
  return {required,ready:!required||ready,take,reset,element:required?<Challenge key={generation} generation={generation} onToken={accept} onInvalid={invalidateGeneration} onRetry={reset}/>:null};
 }
-function Challenge({generation,onToken,onInvalid,onRetry}:{generation:number;onToken:(s:string,g:number)=>void;onInvalid:(g:number)=>void;onRetry:()=>void}){
+function Challenge({generation,onToken,onInvalid,onRetry}:{generation:number;onToken:(s:string,g:number)=>boolean;onInvalid:(g:number)=>void;onRetry:()=>void}){
  const container=useRef<HTMLDivElement>(null),[status,setStatus]=useState<'loading'|'waiting'|'verified'|'failed'|'expired'>('loading');
  useEffect(()=>{
   let alive=true,settled=false,api:TurnstileApi|undefined,id:string|undefined,timer:ReturnType<typeof setTimeout>|undefined;
@@ -41,7 +41,7 @@ function Challenge({generation,onToken,onInvalid,onRetry}:{generation:number;onT
   void provider().then(t=>{
    if(!alive||!container.current)return;api=t;setStatus('waiting');
    id=t.render(container.current,{sitekey:captchaSiteKey,language:'pt',theme:'auto',size:'flexible','response-field':false,
-    callback:(value:string)=>{if(!alive||settled)return;settled=true;clearTimeout(timer);onToken(value,generation);setStatus('verified');timer=setTimeout(()=>invalidate('expired'),captchaTokenLifetime);},
+    callback:(value:string)=>{if(!alive||settled)return;settled=true;clearTimeout(timer);if(!onToken(value,generation)){invalidate('failed');return;}setStatus('verified');timer=setTimeout(()=>invalidate('expired'),captchaTokenLifetime);},
     'error-callback':()=>invalidate('failed'),'expired-callback':()=>invalidate('expired'),'timeout-callback':()=>invalidate('expired'),'unsupported-callback':()=>invalidate('failed'),
     retry:'never','refresh-expired':'never','refresh-timeout':'never'
    });
