@@ -652,7 +652,7 @@ test('Analytics aggregates retained cohorts, distinct active clients, consecutiv
     (($3::date-(g%120)::integer)::timestamp+case when g%2=0 then interval '0 seconds' else interval '23 hours 59 minutes 59 seconds' end) at time zone 'Europe/Lisbon'
    from generate_series(1,6000) g`,[org,id(20),today]);
   // Use an independently stated expected count rather than the optimized projection.
-  const baseline=async(days:number)=>(await f.db.query<{day:string;n:number}>(`select ((created_at at time zone 'Europe/Lisbon')::date)::text day,count(*)::int n
+  const baseline=async(days:number)=>(await f.db.query<{day:string;n:number}>(`select ((created_at at time zone 'Europe/Lisbon')::date)::text as "day",count(*)::int n
    from app_private.crm_leads_v1 where organization_id=$1 and not erased and (created_at at time zone 'Europe/Lisbon')::date between $2::date-($3::int-1) and $2::date group by 1 order by 1`,[org,today,days])).rows;
   const counts30=await baseline(30),counts90=await baseline(90);
   await f.db.exec('analyze app_private.crm_leads_v1');
