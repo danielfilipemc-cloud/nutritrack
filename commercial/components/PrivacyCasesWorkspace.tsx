@@ -1,5 +1,6 @@
 'use client';
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
+import {ErasurePreviewPanel} from './DataLifecyclePanels';
 import {db} from '../lib/supabase';
 import {nutritionRequest} from '../lib/nutrition-request';
 import {useDraftNavigation} from '../lib/use-draft-navigation';
@@ -51,6 +52,7 @@ export default function PrivacyCasesWorkspace({userId,org,onBusy}:{userId:string
  <h3>Pedidos registados</h3>{!data.items.length?<p>Sem pedidos nesta página.</p>:data.items.map(p=><article className="aura-business-row" key={p.id}><div><strong>{kinds[p.kind]} · {statuses[p.status]}</strong><p>{p.createdAt.slice(0,10)}{!org?' · '+data.organizations.find(o=>o.id===p.organizationId)?.name:''}</p><small>Referência do pedido: {p.id}</small></div><button className="outline" type="button" disabled={blocked} onClick={()=>browse(p.id)}>Consultar pedido {p.id.slice(-6)}</button></article>)}
  <div className="aura-quick-actions"><button type="button" className="outline" disabled={blocked||cursors.length===1} onClick={()=>{if(permit()){clearDraft();setSelected(null);setCursors(x=>x.slice(0,-1));refresh();}}}>Anterior</button><button type="button" className="outline" disabled={blocked||!data.nextCursor} onClick={()=>{if(permit()&&data.nextCursor){clearDraft();setSelected(null);setCursors(x=>[...x,data.nextCursor]);refresh();}}}>Seguinte</button></div>
  {item&&<article className="aura-business-row"><div><h3>{kinds[item.kind]} — {statuses[item.status]}</h3><p>Pedido: {item.id}</p>{org&&<p>Identificador da conta: {item.subjectId}</p>}{item.blockReason&&<p>Impedimento: {reasons[item.blockReason]}</p>}{item.outcome&&<p>Resultado declarado: {outcomes[item.outcome]}</p>}{item.reference&&<p>Referência interna: {item.reference}</p>}
+ {process.env.NEXT_PUBLIC_AURA_DATA_LIFECYCLE==='1'&&org&&item.kind==='erasure'&&item.status==='in_review'&&<ErasurePreviewPanel key={userId+':'+org+':'+item.id+':'+item.revision} user={userId} org={org} caseId={item.id} revision={item.revision}/>}
  {item.status==='responded'&&<p>A resposta foi registada manualmente. Este estado não comprova entrega de ficheiros nem eliminação efetiva de dados.</p>}
  {!org&&openCase(item)&&<button type="button" className="outline" disabled={blocked} onClick={()=>act('withdraw',{},'Retirar este pedido? Isto não altera dados nem ações que já tenham sido efetuadas.')}>Retirar pedido</button>}
  {org&&openCase(item)&&<>{(item.status==='requested'||item.status==='blocked')&&<button disabled={blocked} onClick={()=>act('review',{},'Iniciar análise deste pedido?')}>Iniciar análise</button>}{item.status==='in_review'&&<>
