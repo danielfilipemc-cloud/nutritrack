@@ -350,3 +350,54 @@ test('Connect exact pair: staff opens, student initiates, messages replay, limit
   await f.db.exec('reset role;set role anon');await assert.rejects(list());
  }finally{await f.db.close();}
 });
+
+test('Check-in exact invitation, voluntary partial response, review, expiry, refusal and revocation',async()=>{
+ const {parseCheckinList,parseCheckinCounts}=await import('../lib/checkin-periodic');
+ const {addDays}=await import('../lib/care');
+ const f=await fixture(),org=id(10),client=id(100),today=businessToday(),staff=[org,client,id(2)],student=[org,client,id(4)],checkin=id(10100);
+ const rpc=async(name:string,args:unknown[]=[],p:unknown[]=staff)=>(await f.db.query<{x:any}>('select aura_checkin_'+name+'_v1('+[...p,...args].map((_,i)=>'$'+(i+1)).join(',')+') x',[...p,...args])).rows[0].x;
+ const list=(a='staff',p=staff)=>rpc('list',[a,null],p);
+ const action=(a:string,tid:string,n:number,op:string,expected:number,b:unknown,p=staff)=>rpc('action',[a,tid,id(n),op,expected,JSON.stringify(b)],p);
+ const counts=()=>rpc('counts',[[client,id(101)]],[org,id(2)]);
+ try{
+  await f.db.exec("reset role;select set_config('request.jwt.claim.sub','',false);select set_config('request.jwt.claims','{}',false);");
+  for(const name of ['training-native-v1.sql','recovery-personal-v1.sql','student-training-recovery-rpc-v1.sql','connect-private-messaging-v1.sql','checkin-periodic-v1.sql'])await f.db.exec('begin;'+await readFile(new URL('../supabase/review/'+name,import.meta.url),'utf8')+'commit;');
+  await f.db.exec(`insert into public.client_assignments values('${org}','${client}','${id(2)}'),('${org}','${client}','${id(7)}') on conflict do nothing;
+  insert into public.staff_capabilities values('${org}','${id(2)}','profile',true),('${org}','${id(2)}','followup',true),('${org}','${id(7)}','followup',true) on conflict(organization_id,user_id,module) do update set can_write=excluded.can_write;
+  insert into auth.mfa_factors(user_id,status,factor_type) values('${id(2)}','verified','totp'),('${id(7)}','verified','totp');`);
+  await login(f,2,86400);await assert.rejects(list());await login(f,2,0);
+  const initial=parseCheckinList(await list(),'staff',null);assert.equal(initial.items.length,0);assert.equal(initial.recipient?.userId,id(4));
+  const recipient=initial.recipient!,invitation={recipient:recipient.userId,linkedAt:recipient.linkedAt,professionalLabel:'Synthetic coach',opensOn:today,dueOn:today};
+  await assert.rejects(action('staff',checkin,10101,'invite',0,{...invitation,recipient:id(8)}));
+  await assert.rejects(action('staff',checkin,10101,'invite',0,{...invitation,dueOn:addDays(today,32)}));
+  assert.equal((await action('staff',checkin,10101,'invite',0,invitation)).revision,1);
+  assert.equal((await action('staff',checkin,10101,'invite',0,invitation)).replayed,true);
+  await assert.rejects(action('staff',id(10102),10103,'invite',0,invitation));
+  await assert.rejects(action('staff',checkin,10104,'review',1,'Too early'));
+  assert.deepEqual(parseCheckinCounts(await counts(),[client,id(101)]),[{clientId:client,pendingReview:0,overdue:0}]);
+  await login(f,7,0);assert.equal((await list('staff',[org,client,id(7)])).items.length,0);await assert.rejects(action('staff',checkin,10104,'cancel',1,{},[org,client,id(7)]));
+  await login(f,4,0);const incoming=parseCheckinList(await list('student',student),'student',null);assert.equal(incoming.recipient,null);assert.equal(incoming.items[0].id,checkin);assert.equal(incoming.items[0].answers,null);
+  const answers={training:4,nutrition:null,energy:3,satisfaction:null,note:'Synthetic private response'};
+  await assert.rejects(action('student',checkin,10105,'submit',1,{...answers,energy:6},student));await assert.rejects(action('student',checkin,10105,'submit',1,{training:null,nutrition:null,energy:null,satisfaction:null,note:null},student));
+  assert.equal((await action('student',checkin,10105,'submit',1,answers,student)).state,'submitted');
+  assert.equal((await action('student',checkin,10105,'submit',1,answers,student)).replayed,true);
+  await assert.rejects(action('student',checkin,10105,'submit',1,{...answers,training:5},student));
+  await login(f,8,0);await assert.rejects(list('student',student));assert.equal((await list('student',[org,id(101),id(8)])).items.length,0);
+  await login(f,2,0);assert.equal((await list()).items[0].answers.note,'Synthetic private response');
+  assert.deepEqual(await counts(),[{clientId:client,pendingReview:1,overdue:0}]);assert.ok(!JSON.stringify(await counts()).includes('Synthetic private response'));
+  assert.equal((await action('staff',checkin,10106,'review',2,'Synthetic review')).state,'reviewed');
+  await login(f,4,0);assert.equal((await list('student',student)).items[0].feedback,'Synthetic review');
+  assert.equal((await action('student',checkin,10105,'submit',1,answers,student)).replayed,true);
+  await login(f,2,0);const future=id(10107);
+  await action('staff',future,10108,'invite',0,{...invitation,opensOn:addDays(today,1),dueOn:addDays(today,7)});
+  await login(f,4,0);await assert.rejects(action('student',future,10109,'submit',1,answers,student));assert.equal((await action('student',future,10110,'decline',1,{},student)).state,'declined');
+  await login(f,2,0);const late=id(10111);await action('staff',late,10112,'invite',0,invitation);
+  await f.db.exec(`reset role;update app_private.checkins_v1 set opens_on=current_date-2,due_on=current_date-1 where id='${late}';`);
+  await login(f,2,0);assert.equal((await counts())[0].overdue,1);
+  await login(f,4,0);await action('student',late,10113,'submit',1,answers,student);
+  await f.db.exec(`reset role;update public.client_users set revoked_at=now() where user_id='${id(4)}';`);
+  await login(f,4,0);await assert.rejects(list('student',student));await login(f,2,0);assert.equal((await list()).items.length,0);assert.equal((await counts())[0].pendingReview,0);
+  await f.db.exec(`reset role;update public.client_users set revoked_at=null,linked_at=linked_at+interval '1 second' where user_id='${id(4)}';`);
+  await login(f,4,0);assert.deepEqual((await list('student',student)).items,[]);await assert.rejects(f.db.query('select * from app_private.checkins_v1'));await assert.rejects(f.db.query('select * from app_private.checkin_receipts_v1'));
+ }finally{await f.db.close();}
+});

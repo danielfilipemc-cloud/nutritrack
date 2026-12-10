@@ -11,6 +11,7 @@ import AuraBrand from './AuraBrand';
 import TrainingWorkspace from './TrainingWorkspace';
 import RecoveryWorkspace from './RecoveryWorkspace';
 import StudentSharedResults from './StudentSharedResults';
+import CheckinWorkspace from './CheckinWorkspace';
 import ConnectWorkspace from './ConnectWorkspace';
 import StudentToday from './StudentToday';
 import NutritionWorkspace from './NutritionWorkspace';
@@ -20,7 +21,8 @@ import PersonalEvolution from './PersonalEvolution';
 
 type Context={userId:string;scope:StudentScope;day:string;generation:number};
 type Status='checking'|'choose'|'empty'|'denied'|'ready';
-type Area='today'|'training'|'recovery'|'evolution'|'nutrition'|'plan'|'connect';
+type Area='today'|'training'|'recovery'|'evolution'|'nutrition'|'plan'|'connect'|'checkin';
+const checkinEnabled=process.env.NEXT_PUBLIC_AURA_CHECKIN==='1';
 const connectEnabled=process.env.NEXT_PUBLIC_AURA_CONNECT==='1';
 const todayEnabled=process.env.NEXT_PUBLIC_AURA_TODAY==='1';
 const planEnabled=todayEnabled&&process.env.NEXT_PUBLIC_AURA_PERSONAL_PLAN==='1';
@@ -111,7 +113,7 @@ function ConnectedModules({context,onGuardChange,authorized,revalidation}:{conte
   return decision!=='confirm'||window.confirm('Descartar alterações não guardadas?');
  }
  function navigate(next:Area){if(next!==area&&permit()){notify(clean());setArea(next);setMessage('');}}
- const tabs:readonly (readonly [Area,string])[]=[...(todayEnabled?[['today','Hoje'] as const]:[]),['training','Treino'],...(todayEnabled?[['nutrition','Diário alimentar'] as const]:[]),...(planEnabled?[['plan','Plano alimentar'] as const]:[]),['recovery','Recuperação'],['evolution','Evolução'],...(connectEnabled?[['connect','Mensagens'] as const]:[])];
+ const tabs:readonly (readonly [Area,string])[]=[...(todayEnabled?[['today','Hoje'] as const]:[]),['training','Treino'],...(todayEnabled?[['nutrition','Diário alimentar'] as const]:[]),...(planEnabled?[['plan','Plano alimentar'] as const]:[]),['recovery','Recuperação'],['evolution','Evolução'],...(connectEnabled?[['connect','Mensagens'] as const]:[]),...(checkinEnabled?[['checkin','Check-ins'] as const]:[])];
  const showPlans=area==='training'||area==='evolution'||area==='today';
  const training=useMemo(()=>ports&&planId?ports.training(planId):null,[ports,planId]);
  const noTraining=useCallback(async()=>{throw Error('No plan selected');},[]);
@@ -125,9 +127,10 @@ function ConnectedModules({context,onGuardChange,authorized,revalidation}:{conte
    {plans.hasMore&&<p>Primeiros 25 planos; poderão existir outros.</p>}
   </>:<p>Planos indisponíveis.</p>}
   <button type="button" className="outline" disabled={loading} onClick={()=>{if(permit()){notify(clean());setPlanId(null);setAttempt(n=>n+1);}}}>Atualizar lista de planos</button></>}
-  {todayEnabled&&area==='today'&&authorized&&!loading&&<StudentToday key={revalidation+':'+(planId??'none')} scope={scope} userId={userId} day={day} planId={planId} training={training} recovery={ports.recovery} planEnabled={planEnabled} onTraining={()=>navigate('training')} onRecovery={()=>navigate('recovery')} onNutrition={()=>navigate('nutrition')} onPlan={()=>navigate('plan')}/>}
+  {todayEnabled&&area==='today'&&authorized&&!loading&&<StudentToday key={revalidation+':'+(planId??'none')} scope={scope} userId={userId} day={day} planId={planId} training={training} recovery={ports.recovery} planEnabled={planEnabled} onTraining={()=>navigate('training')} onRecovery={()=>navigate('recovery')} onNutrition={()=>navigate('nutrition')} onPlan={()=>navigate('plan')} onCheckin={checkinEnabled?()=>navigate('checkin'):undefined}/>}
   {todayEnabled&&area==='nutrition'&&<NutritionWorkspace key={identityKey} access="student" org={scope.organizationId} clientId={scope.clientId} userId={userId} onDirtyChange={(dirty,pending=false)=>notify({dirty,pending})}/>}
   {planEnabled&&area==='plan'&&<PersonalMealPlan key={identityKey} org={scope.organizationId} clientId={scope.clientId} userId={userId} active={authorized} onDirtyChange={(dirty,pending=false)=>notify({dirty,pending})}/>}
+  {checkinEnabled&&area==='checkin'&&<CheckinWorkspace scope={scope} userId={userId} audience="student" enabled={authorized} onGuardChange={notify}/>}
   {connectEnabled&&area==='connect'&&<ConnectWorkspace scope={scope} userId={userId} audience="student" enabled={authorized} onGuardChange={notify}/>}
   {area==='training'&&training&&planId&&<TrainingWorkspace identityKey={identityKey} scope={scope} planId={planId} audience="student" today={day} transport={training} onGuardChange={notify}/>}
   {area==='recovery'&&<RecoveryWorkspace identityKey={identityKey} scope={scope} today={day} transport={ports.recovery} training={training&&planId?{planId,read:training.read}:undefined} onGuardChange={notify}/>}
