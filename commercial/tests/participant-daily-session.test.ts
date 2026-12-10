@@ -305,3 +305,48 @@ test('professional 360 returns only active profile-authorized pupils and indepen
   await f.db.exec('reset role;set role anon');await assert.rejects(read());
  }finally{await f.db.close();}
 });
+
+test('Connect exact pair: staff opens, student initiates, messages replay, limits, paging and closure; revoked links deny history',async()=>{
+ const {parseConnectList,parseConnectPage}=await import('../lib/connect-private');
+ const f=await fixture(),org=id(10),client=id(100),thread=id(9970),staff=[org,client,id(2)],student=[org,client,id(4)];
+ const rpc=async(name:string,args:unknown[]=[],p:unknown[]=staff)=>(await f.db.query<{x:any}>('select aura_connect_'+name+'_v1('+[...p,...args].map((_,i)=>'$'+(i+1)).join(',')+') x',[...p,...args])).rows[0].x;
+ const list=(a='staff',p=staff)=>rpc('list',[a],p),read=(a='staff',p=staff,before:number|null=null)=>rpc('read',[a,thread,before],p);
+ const send=(a:string,n:number,body:string,p=staff)=>rpc('send',[a,thread,id(n),'training',body],p);
+ try{
+  await f.db.exec("reset role;select set_config('request.jwt.claim.sub','',false);select set_config('request.jwt.claims','{}',false);");
+  for(const name of ['training-native-v1.sql','recovery-personal-v1.sql','student-training-recovery-rpc-v1.sql','connect-private-messaging-v1.sql'])await f.db.exec('begin;'+await readFile(new URL('../supabase/review/'+name,import.meta.url),'utf8')+'commit;');
+  await f.db.exec(`insert into public.client_assignments values('${org}','${client}','${id(2)}'),('${org}','${client}','${id(7)}') on conflict do nothing;
+  insert into public.staff_capabilities values('${org}','${id(2)}','followup',true),('${org}','${id(7)}','followup',true) on conflict(organization_id,user_id,module) do update set can_write=excluded.can_write;
+  insert into auth.mfa_factors(user_id,status,factor_type) values('${id(2)}','verified','totp'),('${id(7)}','verified','totp');`);
+  await login(f,2,86400);await assert.rejects(list());await login(f,2,0);
+  const initial=parseConnectList(await list(),'staff');assert.equal(initial.items.length,0);assert.equal(initial.recipient?.userId,id(4));
+  const recipient=initial.recipient!;
+  await assert.rejects(rpc('open',[thread,id(8),recipient.linkedAt,'Synthetic coach']));
+  const args=[thread,recipient.userId,recipient.linkedAt,'Synthetic coach'];
+  assert.equal((await rpc('open',args)).replayed,false);assert.equal((await rpc('open',args)).replayed,true);
+  await assert.rejects(rpc('open',[id(9971),recipient.userId,recipient.linkedAt,'Synthetic coach']));
+  await assert.rejects(send('staff',9972,'Unsolicited'));
+  await login(f,7,0);await assert.rejects(read('staff',[org,client,id(7)]));assert.equal((await list('staff',[org,client,id(7)])).items.length,0);
+  await login(f,4,0);const incoming=parseConnectList(await list('student',student),'student');assert.equal(incoming.recipient,null);assert.equal(incoming.items[0].id,thread);
+  await assert.rejects(rpc('open',args,student));assert.equal((await send('student',9973,'Question',student)).seq,1);
+  assert.equal((await send('student',9973,'Question',student)).replayed,true);await assert.rejects(send('student',9973,'Changed',student));
+  await login(f,2,0);assert.equal((await send('staff',9974,'Reply')).seq,2);
+  assert.equal(parseConnectPage(await read(),thread,null).items[0].body,'Reply');
+  await login(f,8,0);await assert.rejects(read('student',[org,id(101),id(8)]));await assert.rejects(read('student',student));
+  await login(f,4,0);
+  for(let n=0;n<19;n++)await send('student',9980+n,'Synthetic '+n,student);
+  await assert.rejects(send('student',10001,'Rate limit',student));
+  await f.db.exec("reset role;update app_private.connect_messages_v1 set sent_at=now()-interval '2 minutes'");
+  await login(f,4,0);for(let n=0;n<7;n++)await send('student',10010+n,'Older page fixture '+n,student);
+  const first=parseConnectPage(await read('student',student),thread,null);assert.equal(first.items.length,25);assert.ok(first.nextBefore);
+  const older=parseConnectPage(await read('student',student,first.nextBefore),thread,first.nextBefore);assert.equal(older.items.length,3);assert.equal(older.nextBefore,null);
+  assert.equal((await rpc('close',['student',thread],student)).closed,true);assert.equal((await rpc('close',['student',thread],student)).closed,true);
+  await assert.rejects(send('student',10020,'After close',student));assert.equal((await send('student',9973,'Question',student)).replayed,true);
+  await login(f,2,0);await assert.rejects(send('staff',10021,'After close'));assert.equal((await read()).closed,true);
+  await f.db.exec(`reset role;update client_users set revoked_at=now() where user_id='${id(4)}';`);
+  await login(f,4,0);await assert.rejects(read('student',student));await login(f,2,0);await assert.rejects(read());
+  await f.db.exec(`reset role;update client_users set revoked_at=null,linked_at=linked_at+interval '1 second' where user_id='${id(4)}';`);
+  await login(f,4,0);assert.deepEqual((await list('student',student)).items,[]);await assert.rejects(read('student',student));await assert.rejects(f.db.query('select * from app_private.connect_messages_v1'));
+  await f.db.exec('reset role;set role anon');await assert.rejects(list());
+ }finally{await f.db.close();}
+});
