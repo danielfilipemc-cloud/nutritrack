@@ -22,9 +22,9 @@ function ScopedShopping({scope,userId,enabled,onGuardChange}:Props){
  useEffect(()=>{
   if(!db)return;
   const sub=db.auth.onAuthStateChange((event,session)=>{if(event==='SIGNED_OUT'||session?.user.id&&session.user.id!==userId){setDraft(null);setOnlyUnchecked(false);}refresh();});
-  const focus=()=>refresh(),visibility=()=>{if(document.visibilityState==='visible')refresh();};
-  window.addEventListener('focus',focus);document.addEventListener('visibilitychange',visibility);
-  return()=>{sub.data.subscription.unsubscribe();window.removeEventListener('focus',focus);document.removeEventListener('visibilitychange',visibility);};
+  const focus=()=>refresh(),visibility=()=>{if(document.visibilityState==='visible')refresh();},restore=(e:PageTransitionEvent)=>{if(e.persisted)refresh();};
+  window.addEventListener('focus',focus);document.addEventListener('visibilitychange',visibility);window.addEventListener('pageshow',restore);
+  return()=>{sub.data.subscription.unsubscribe();window.removeEventListener('focus',focus);document.removeEventListener('visibilitychange',visibility);window.removeEventListener('pageshow',restore);};
  },[refresh,userId]);
  useEffect(()=>{
   const controller=new AbortController();ctl.current=controller;const {signal}=controller;setPlan(null);setStatus('loading');
@@ -78,9 +78,9 @@ function ScopedShopping({scope,userId,enabled,onGuardChange}:Props){
  return <section className="panel aura-shopping" aria-label="Lista de compras"><header><span className="eyebrow">AURA SHOPPING</span><h2>As minhas compras</h2><p>Organiza as quantidades do plano alimentar em função das opções que pretendes preparar. Não são registos de consumo nem uma recomendação de alteração ao plano.</p></header>
  <button type="button" className="outline" onClick={refresh}>Atualizar plano da lista</button><p role="status">{notice}</p>
  {status==='loading'?<p>A verificar o plano publicado…</p>:status==='denied'?<p role="alert">Lista indisponível. Confirma a sessão, o vínculo e o plano.</p>:plan?.status==='none'?<p>Não existe um plano alimentar disponibilizado.</p>:plan?.status==='withdrawn'?<p>O plano foi retirado. Não é apresentada uma lista antiga.</p>:current&&plan&&<>
- <p>Versão {plan.revision} · lista temporária, apenas nesta sessão. Não é guardada no navegador nem enviada a supermercados.</p>
+ <p>Versão {plan.revision} · lista temporária enquanto manténs esta área aberta. Não é guardada no navegador nem enviada a supermercados.</p>
  <label>Período de compras<select aria-label="Período de compras" value={current.days} onChange={e=>reset(Number(e.target.value))}>{[1,2,3,4,5,6,7].map(n=><option key={n} value={n}>{n} {n===1?'dia':'dias'}</option>)}</select></label>
- <details open><summary>Escolher refeições e alternativas</summary><p>Indica quantas vezes preparas cada opção no período. O total por refeição não pode exceder {current.days}. Zero exclui uma opção; não significa que devas saltar refeições.</p>
+ <details open><summary>Escolher refeições e alternativas</summary><p>Indica quantas vezes preparas cada opção no período. O total por refeição não pode exceder {current.days}. Para trocar uma opção, reduz primeiro a frequência da anterior. Zero exclui uma opção; não significa que devas saltar refeições.</p>
  {plan.meals.map(m=><fieldset key={m.id}><legend>{m.label}</legend>{m.options.map(o=><label key={o.id}>{o.label} · {m.label}<select aria-label={m.label+' — '+o.label} value={current.choices[o.id]} onChange={e=>changeCount(o.id,Number(e.target.value))}>{Array.from({length:current.days+1},(_,i)=><option key={i} value={i}>{i} {i===1?'vez':'vezes'}</option>)}</select></label>)}<p>{m.options.reduce((s,o)=>s+current.choices[o.id],0)} de {current.days} preparações selecionadas</p></fieldset>)}
  <button type="button" className="outline" onClick={()=>reset(current.days)}>Repor opções principais</button></details>
  <p>As quantidades mantêm o estado indicado no plano. Não são automaticamente convertidas de cozinhado para cru, de gramas para embalagens ou para número de unidades. Ingredientes com descrições/composição diferentes mantêm-se separados. Confirma os pesos e o estado de preparação com o profissional.</p>
