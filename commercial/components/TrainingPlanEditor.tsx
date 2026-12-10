@@ -8,7 +8,7 @@ import TrainingExerciseGuide from './TrainingExerciseGuide';
 import {changeExercise,draftTrainingPlan,newPosition,newBlock,newSession,type PlanDraft,type PositionDraft,type BlockDraft} from '../lib/training-editor';
 import type {TrainingPlanV1,TrainingScope} from '../lib/training-contract';
 type Props={value:PlanDraft;scope:TrainingScope;planId:string;revision:number;disabled?:boolean;onChange:(draft:PlanDraft)=>void;onPrepare:(plan:TrainingPlanV1)=>void};
-const id=()=>crypto.randomUUID();
+const id=()=>globalThis.crypto.randomUUID();
 const allowRemove=()=>window.confirm('Remover esta parte do rascunho?');
 const units:Record<TrainingMode,string>={reps:'repetições',seconds:'segundos'};
 function PositionEditor({value,onChange}:{value:PositionDraft;onChange:(v:PositionDraft)=>void}){
@@ -41,8 +41,8 @@ export default function TrainingPlanEditor({value,scope,planId,revision,disabled
  <label>Título do plano<input required minLength={2} maxLength={120} value={value.title} onChange={e=>patch({title:e.target.value})}/></label>
  <div className="columns"><label>Início<input type="date" required value={value.from} onChange={e=>patch({from:e.target.value})}/></label><label>Fim<input type="date" required value={value.to} onChange={e=>patch({to:e.target.value})}/></label></div>
  <p>Define os objetivos para este aluno. Não existem cargas ou repetições recomendadas automaticamente.</p>
- {value.sessions.map((s,si)=><fieldset key={s.id}><legend>Sessão {si+1}</legend><label>Nome da sessão<input required maxLength={80} value={s.title} onChange={e=>session(si,{title:e.target.value})}/></label>
- {s.blocks.map((b,bi)=><fieldset key={b.id}><legend>Bloco {bi+1}</legend><label>Nome do bloco<input required maxLength={80} value={b.title} onChange={e=>block(si,bi,{title:e.target.value})}/></label>
+ {value.sessions.map((s,si)=><fieldset key={s.id}><legend>Sessão {si+1}</legend><label>Nome da sessão<input aria-label="Nome da sessão" required maxLength={80} value={s.title} onChange={e=>session(si,{title:e.target.value})}/></label>
+ {s.blocks.map((b,bi)=><fieldset key={b.id}><legend>Bloco {bi+1}</legend><label>Nome do bloco<input aria-label="Nome do bloco" required maxLength={80} value={b.title} onChange={e=>block(si,bi,{title:e.target.value})}/></label>
  <label>Formato<select value={b.kind} onChange={e=>{const kind=e.target.value as BlockDraft['kind'];if(kind==='single'&&b.items.length>1){setError('Remove primeiro as outras posições para converter em exercício individual.');return;}block(si,bi,{kind});}}><option value="single">Exercício individual</option><option value="circuit">Circuito</option></select></label>
  <div className="columns"><label>{b.kind==='single'?'Séries':'Rondas'}<input required inputMode="numeric" value={b.rounds} onChange={e=>block(si,bi,{rounds:e.target.value})}/></label><label>Descanso após {b.kind==='single'?'série':'ronda'} (s)<input required inputMode="numeric" value={b.restSeconds} onChange={e=>block(si,bi,{restSeconds:e.target.value})}/></label></div>
  {b.items.map((p,pi)=><fieldset key={p.id}><legend>Posição {pi+1}</legend><PositionEditor value={p} onChange={v=>block(si,bi,{items:b.items.map((x,i)=>i===pi?v:x)})}/>{b.items.length>1&&<button type="button" className="outline" onClick={()=>{if(allowRemove())block(si,bi,{items:b.items.filter((_,i)=>i!==pi)});}}>Remover posição {pi+1}</button>}</fieldset>)}

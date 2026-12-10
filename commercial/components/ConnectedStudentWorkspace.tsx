@@ -11,6 +11,7 @@ import AuraBrand from './AuraBrand';
 import TrainingWorkspace from './TrainingWorkspace';
 import RecoveryWorkspace from './RecoveryWorkspace';
 import StudentSharedResults from './StudentSharedResults';
+import ProgressWorkspace from './ProgressWorkspace';
 import CheckinWorkspace from './CheckinWorkspace';
 import ConnectWorkspace from './ConnectWorkspace';
 import StudentToday from './StudentToday';
@@ -21,7 +22,8 @@ import PersonalEvolution from './PersonalEvolution';
 
 type Context={userId:string;scope:StudentScope;day:string;generation:number};
 type Status='checking'|'choose'|'empty'|'denied'|'ready';
-type Area='today'|'training'|'recovery'|'evolution'|'nutrition'|'plan'|'connect'|'checkin';
+type Area='today'|'training'|'recovery'|'evolution'|'nutrition'|'plan'|'connect'|'checkin'|'progress';
+const progressEnabled=process.env.NEXT_PUBLIC_AURA_PROGRESS==='1';
 const checkinEnabled=process.env.NEXT_PUBLIC_AURA_CHECKIN==='1';
 const connectEnabled=process.env.NEXT_PUBLIC_AURA_CONNECT==='1';
 const todayEnabled=process.env.NEXT_PUBLIC_AURA_TODAY==='1';
@@ -79,7 +81,7 @@ export default function ConnectedStudentWorkspace(){
  }
  return <main className="shell aura-personal-workspace" id="main-content" tabIndex={-1}>
   <header><div><AuraBrand/><p>Área do aluno</p></div><a className="outline link" href="/aluno/acompanhamento">Resumo pessoal</a></header>
-  <h1>Acompanhamento integrado</h1>
+  <h1>Acompanhamento integrado</h1>{progressEnabled&&<a className="outline link" href="/aluno/progresso/privacidade">Privacidade das fotografias</a>}
   <p>Treino, recuperação privada e evolução dos registos. A sessão e as permissões são verificadas no servidor.</p>
   {scopes.length>1&&<label>Acompanhamento<select value={choice} disabled={status==='checking'} onChange={e=>select(e.target.value)}><option value="">Escolher acompanhamento</option>{scopes.map((s,i)=><option key={studentScopeKey(s)} value={studentScopeKey(s)}>Acompanhamento {i+1}</option>)}</select></label>}
   <button type="button" className="outline" onClick={revalidate}>Verificar sessão</button>
@@ -113,7 +115,7 @@ function ConnectedModules({context,onGuardChange,authorized,revalidation}:{conte
   return decision!=='confirm'||window.confirm('Descartar alterações não guardadas?');
  }
  function navigate(next:Area){if(next!==area&&permit()){notify(clean());setArea(next);setMessage('');}}
- const tabs:readonly (readonly [Area,string])[]=[...(todayEnabled?[['today','Hoje'] as const]:[]),['training','Treino'],...(todayEnabled?[['nutrition','Diário alimentar'] as const]:[]),...(planEnabled?[['plan','Plano alimentar'] as const]:[]),['recovery','Recuperação'],['evolution','Evolução'],...(connectEnabled?[['connect','Mensagens'] as const]:[]),...(checkinEnabled?[['checkin','Check-ins'] as const]:[])];
+ const tabs:readonly (readonly [Area,string])[]=[...(todayEnabled?[['today','Hoje'] as const]:[]),['training','Treino'],...(todayEnabled?[['nutrition','Diário alimentar'] as const]:[]),...(planEnabled?[['plan','Plano alimentar'] as const]:[]),['recovery','Recuperação'],['evolution','Evolução'],...(connectEnabled?[['connect','Mensagens'] as const]:[]),...(checkinEnabled?[['checkin','Check-ins'] as const]:[]),...(progressEnabled?[['progress','Fotografias'] as const]:[])];
  const showPlans=area==='training'||area==='evolution'||area==='today';
  const training=useMemo(()=>ports&&planId?ports.training(planId):null,[ports,planId]);
  const noTraining=useCallback(async()=>{throw Error('No plan selected');},[]);
@@ -130,10 +132,12 @@ function ConnectedModules({context,onGuardChange,authorized,revalidation}:{conte
   {todayEnabled&&area==='today'&&authorized&&!loading&&<StudentToday key={revalidation+':'+(planId??'none')} scope={scope} userId={userId} day={day} planId={planId} training={training} recovery={ports.recovery} planEnabled={planEnabled} onTraining={()=>navigate('training')} onRecovery={()=>navigate('recovery')} onNutrition={()=>navigate('nutrition')} onPlan={()=>navigate('plan')} onCheckin={checkinEnabled?()=>navigate('checkin'):undefined}/>}
   {todayEnabled&&area==='nutrition'&&<NutritionWorkspace key={identityKey} access="student" org={scope.organizationId} clientId={scope.clientId} userId={userId} onDirtyChange={(dirty,pending=false)=>notify({dirty,pending})}/>}
   {planEnabled&&area==='plan'&&<PersonalMealPlan key={identityKey} org={scope.organizationId} clientId={scope.clientId} userId={userId} active={authorized} onDirtyChange={(dirty,pending=false)=>notify({dirty,pending})}/>}
+  {progressEnabled&&area==='progress'&&<ProgressWorkspace scope={scope} userId={userId} audience="student" enabled={authorized} onGuardChange={notify}/>}
   {checkinEnabled&&area==='checkin'&&<CheckinWorkspace scope={scope} userId={userId} audience="student" enabled={authorized} onGuardChange={notify}/>}
   {connectEnabled&&area==='connect'&&<ConnectWorkspace scope={scope} userId={userId} audience="student" enabled={authorized} onGuardChange={notify}/>}
   {area==='training'&&training&&planId&&<TrainingWorkspace identityKey={identityKey} scope={scope} planId={planId} audience="student" today={day} transport={training} onGuardChange={notify}/>}
   {area==='recovery'&&<RecoveryWorkspace identityKey={identityKey} scope={scope} today={day} transport={ports.recovery} training={training&&planId?{planId,read:training.read}:undefined} onGuardChange={notify}/>}
+  {area==='evolution'&&progressEnabled&&<button type="button" className="outline" onClick={()=>navigate('progress')}>Consultar evolução visual</button>}
   {area==='evolution'&&<PersonalEvolution identityKey={identityKey} scope={scope} today={day} planId={planId} trainingRead={training?.read??noTraining} recoveryRead={ports.recovery.readWindow} nutritionRangeRead={nutritionRangeRead} assessmentRead={ports.publishedAssessments}/>}
   {area==='evolution'&&authorized&&process.env.NEXT_PUBLIC_AURA_STUDENT_SHARING==='1'&&<StudentSharedResults key={revalidation} scope={scope} userId={userId} today={day} enabled={authorized}/>}
  </>
