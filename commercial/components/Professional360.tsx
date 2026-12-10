@@ -21,7 +21,7 @@ function StudentCard({row,org,today}:{row:Professional360Row;org:string;today:st
   <nav className="aura-quick-actions" aria-label={'Ações de '+row.name}>
    <a className="outline link" href={profile}>Abrir ficha</a>
    {row.assessment!==null&&<><a className="outline link" href={profile+'&section=assessments'}>Avaliações</a><a className="outline link" href={profile+'&section=evolution'}>Evolução</a>{enabledMethods&&<a className="outline link" href={base+'/metodos'+q}>Métodos</a>}</>}
-   {row.followup!==null&&<><a className="outline link" href={profile+'&section=care'}>Acompanhamento</a><a className="outline link" href={profile+'&section=objectives'}>Objetivos</a></>}
+   {row.followup!==null&&<>{process.env.NEXT_PUBLIC_AURA_CONNECT==='1'&&<a className="outline link" href={base+'/mensagens'+q}>Mensagens</a>}<a className="outline link" href={profile+'&section=care'}>Acompanhamento</a><a className="outline link" href={profile+'&section=objectives'}>Objetivos</a></>}
    {row.training!==null&&enabledTraining&&<a className="outline link" href={base+'/treino'+q}>Prescrição e feedback</a>}
    {row.nutrition&&enabledNutrition&&<a className="outline link" href={profile+'&section=nutrition'}>Nutrição</a>}
    {row.schedule&&<a className="outline link" href={profile+'&section=agenda'}>Agenda</a>}
