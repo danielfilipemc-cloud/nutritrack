@@ -401,3 +401,57 @@ test('Check-in exact invitation, voluntary partial response, review, expiry, ref
   await login(f,4,0);assert.deepEqual((await list('student',student)).items,[]);await assert.rejects(f.db.query('select * from app_private.checkins_v1'));await assert.rejects(f.db.query('select * from app_private.checkin_receipts_v1'));
  }finally{await f.db.close();}
 });
+
+test('Progress private photo, exact shared contact, revision, withdrawn access and detached account deletion',async()=>{
+ const {parseProgressList,decodeProgressJpeg}=await import('../lib/progress-private');
+ const {syntheticProgressJpeg:jpeg}=await import('./progress-fixture');
+ const f=await fixture(),org=id(10),client=id(100),today=businessToday(),tid=id(10200),pid=id(10201),student=[org,client,id(4)],staff=[org,client,id(2)],privacy=[null,null,id(4)];
+ const rpc=async(name:string,args:unknown[]=[],p:unknown[]=student)=>(await f.db.query<{x:any}>('select '+name+'('+[...p,...args].map((_,i)=>'$'+(i+1)).join(',')+') x',[...p,...args])).rows[0].x;
+ const list=(a='student',p:unknown[]=student)=>rpc('aura_progress_list_v1',[a],p);
+ const read=(a='student',p:unknown[]=student)=>rpc('aura_progress_read_v1',[a,pid],p);
+ const action=(a:string,rid:number,op:string,expected:number,b:unknown,p:unknown[]=student,photo=pid)=>rpc('aura_progress_action_v1',[a,photo,id(rid),op,expected,JSON.stringify(b)],p);
+ const body={day:today,pose:'front',jpeg,adultConfirmed:true};
+ try{
+  await f.db.exec("reset role;select set_config('request.jwt.claim.sub','',false);select set_config('request.jwt.claims','{}',false);");
+  for(const name of ['training-native-v1.sql','recovery-personal-v1.sql','student-training-recovery-rpc-v1.sql','connect-private-messaging-v1.sql','progress-private-photos-v1.sql'])await f.db.exec('begin;'+await readFile(new URL('../supabase/review/'+name,import.meta.url),'utf8')+'commit;');
+  await f.db.exec(`insert into public.client_assignments values('${org}','${client}','${id(2)}'),('${org}','${client}','${id(7)}') on conflict do nothing;
+  insert into public.staff_capabilities values('${org}','${id(2)}','followup',true),('${org}','${id(7)}','followup',true) on conflict(organization_id,user_id,module) do update set can_write=excluded.can_write;
+  insert into auth.mfa_factors(user_id,status,factor_type) values('${id(2)}','verified','totp'),('${id(7)}','verified','totp');`);
+  await login(f,2,0);
+  const contact=(await rpc('aura_connect_list_v1',['staff'],staff)).recipient;
+  await rpc('aura_connect_open_v1',[tid,contact.userId,contact.linkedAt,'Synthetic coach'],staff);
+  await login(f,4,86400);await assert.rejects(list());await login(f,4,0);
+  assert.deepEqual((await list()).contacts,[]);
+  await assert.rejects(action('student',10202,'create',0,{...body,adultConfirmed:false}));
+  await assert.rejects(action('student',10202,'create',0,{...body,jpeg:'AAAA'}));
+  assert.equal((await action('student',10202,'create',0,body)).revision,1);
+  assert.equal((await action('student',10202,'create',0,body)).replayed,true);
+  await assert.rejects(action('student',10202,'create',0,{...body,pose:'side'}));
+  const own=parseProgressList(await list(),'student');assert.equal(own.items.length,1);assert.equal(own.items[0].shared,false);assert.equal(own.items[0].bytes,decodeProgressJpeg(jpeg).length);assert.ok(!JSON.stringify(own).includes(jpeg));
+  assert.equal((await read()).jpeg,jpeg);
+  await assert.rejects(action('student',10203,'share',1,{threadId:tid}));
+  await login(f,2,0);assert.deepEqual((await list('staff',staff)).items,[]);await assert.rejects(read('staff',staff));
+  await login(f,4,0);await rpc('aura_connect_send_v1',['student',tid,id(10204),'general','Synthetic initiation'],student);
+  assert.deepEqual((await list()).contacts,[{id:tid,label:'Synthetic coach'}]);
+  await assert.rejects(action('student',10203,'share',1,{threadId:id(10205)}));
+  assert.equal((await action('student',10203,'share',1,{threadId:tid})).revision,2);
+  await login(f,2,0);assert.equal(parseProgressList(await list('staff',staff),'staff').items[0].threadId,null);assert.equal((await read('staff',staff)).jpeg,jpeg);
+  await assert.rejects(action('staff',10206,'delete',2,{},staff));
+  await login(f,7,0);assert.deepEqual((await list('staff',[org,client,id(7)])).items,[]);await assert.rejects(read('staff',[org,client,id(7)]));
+  await login(f,8,0);await assert.rejects(read('privacy',[null,null,id(8)]));await assert.rejects(read('student',student));
+  await login(f,4,0);assert.equal((await action('student',10207,'withdraw',2,{})).revision,3);await assert.rejects(action('student',10208,'share',2,{threadId:tid}));
+  await login(f,2,0);await assert.rejects(read('staff',staff));
+  await login(f,4,0);await action('student',10208,'share',3,{threadId:tid});
+  await f.db.exec(`reset role;update public.client_users set revoked_at=now() where user_id='${id(4)}';`);
+  await login(f,2,0);await assert.rejects(read('staff',staff));
+  await login(f,4,0);await assert.rejects(list());assert.equal((await list('privacy',privacy)).items[0].shared,false);assert.equal((await read('privacy',privacy)).jpeg,jpeg);
+  assert.equal((await action('privacy',10209,'delete',4,{},privacy)).deleted,true);assert.equal((await action('privacy',10209,'delete',4,{},privacy)).replayed,true);
+  assert.deepEqual((await list('privacy',privacy)).items,[]);await assert.rejects(read('privacy',privacy));
+  await assert.rejects(f.db.query('select * from app_private.progress_photos_v1'));
+  await f.db.exec(`reset role;update public.client_users set revoked_at=null,linked_at=linked_at+interval '1 second' where user_id='${id(4)}';`);
+  const erased=(await f.db.query<{jpeg:null;captured_on:null;pose:null;thread_id:null;deleted:boolean}>('select jpeg,captured_on,pose,thread_id,deleted from app_private.progress_photos_v1 where id=$1',[pid])).rows[0];
+  assert.deepEqual(erased,{jpeg:null,captured_on:null,pose:null,thread_id:null,deleted:true});
+  await login(f,4,0);assert.deepEqual((await list()).items,[]);await assert.rejects(action('student',10210,'create',0,body));
+  await f.db.exec('reset role;set role anon');await assert.rejects(list('privacy',privacy));
+ }finally{await f.db.close();}
+});
