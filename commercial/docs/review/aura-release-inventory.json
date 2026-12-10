@@ -81,6 +81,10 @@
     {
       "file": "privacy-data-lifecycle-v1.sql",
       "blobSha": "88f262fc065e95d7f1a1d8ec7307942c5f44b688"
+    },
+    {
+      "file": "privacy-retention-proposals-v1.sql",
+      "blobSha": "88d2bc7c6b515e4e3df2639b5ec9f8368d54872d"
     }
   ],
   "tables": [
@@ -101,6 +105,7 @@
     "app_private.privacy_case_events_v1",
     "app_private.privacy_case_receipts_v1",
     "app_private.privacy_cases_v1",
+    "app_private.privacy_retention_proposals_v1",
     "app_private.progress_photos_v1",
     "app_private.progress_receipts_v1",
     "app_private.recovery_days_v1",
@@ -153,6 +158,8 @@
     "app_private.privacy_consent_history_v1",
     "app_private.privacy_erasure_preview_v1",
     "app_private.privacy_own_records_v1",
+    "app_private.privacy_retention_proposal_save_v1",
+    "app_private.privacy_retention_proposals_read_v1",
     "app_private.professional_360_v1",
     "app_private.professional_assessment_actor_v1",
     "app_private.professional_assessment_list_v1",
@@ -223,6 +230,8 @@
     "public.aura_privacy_consent_history_v1",
     "public.aura_privacy_erasure_preview_v1",
     "public.aura_privacy_own_records_v1",
+    "public.aura_privacy_retention_proposal_save_v1",
+    "public.aura_privacy_retention_proposals_read_v1",
     "public.aura_professional_360_v1",
     "public.aura_professional_assessment_list_v1",
     "public.aura_professional_assessment_read_v1",
@@ -268,6 +277,8 @@
     "app_private.privacy_consent_history_v1",
     "app_private.privacy_erasure_preview_v1",
     "app_private.privacy_own_records_v1",
+    "app_private.privacy_retention_proposal_save_v1",
+    "app_private.privacy_retention_proposals_read_v1",
     "app_private.professional_360_v1",
     "app_private.professional_assessment_list_v1",
     "app_private.professional_assessment_read_v1",
@@ -311,6 +322,8 @@
     "public.aura_privacy_consent_history_v1",
     "public.aura_privacy_erasure_preview_v1",
     "public.aura_privacy_own_records_v1",
+    "public.aura_privacy_retention_proposal_save_v1",
+    "public.aura_privacy_retention_proposals_read_v1",
     "public.aura_professional_360_v1",
     "public.aura_professional_assessment_list_v1",
     "public.aura_professional_assessment_read_v1",
