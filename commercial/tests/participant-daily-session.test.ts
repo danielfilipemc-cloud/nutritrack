@@ -710,11 +710,16 @@ test('Integrated release rehearsal: all 18 candidate SQL sources coexist; effect
   await rpc('aura_connect_open_v1',[org,client,id(2),tid,contact.recipient.userId,contact.recipient.linkedAt,'Synthetic coach']);
   await login(f,4,0);await rpc('aura_connect_send_v1',[org,client,student,'student',tid,id(10802),'general','Own synthetic message']);
   await login(f,2,0);await rpc('aura_connect_send_v1',[org,client,id(2),'staff',tid,id(10803),'general','Third party synthetic reply']);
+  const checkinId=id(10805),answers={training:4,nutrition:null,energy:3,satisfaction:null,note:'Own synthetic check-in'};
+  await rpc('aura_checkin_action_v1',[org,client,id(2),'staff',checkinId,id(10806),'invite',0,JSON.stringify({recipient:contact.recipient.userId,linkedAt:contact.recipient.linkedAt,professionalLabel:'Synthetic coach',opensOn:today,dueOn:today})]);
+  await login(f,4,0);await rpc('aura_checkin_action_v1',[org,client,student,'student',checkinId,id(10807),'submit',1,JSON.stringify(answers)]);
+  await login(f,2,0);await rpc('aura_checkin_action_v1',[org,client,id(2),'staff',checkinId,id(10808),'review',2,JSON.stringify('Third party synthetic review')]);
+
   await login(f,8,0);await rpc('aura_student_recovery_write_v1',[org,id(101),id(8),today,0,id(10804),JSON.stringify({...recoveryBody,scope:{organizationId:org,clientId:id(101)},sleepMinutes:999})]);
   await assert.rejects(rpc('aura_privacy_own_records_v1',[student]));
   await login(f,4,0);
   const own=()=>rpc('aura_privacy_own_records_v1',[student]).then(x=>parseOwnRecords(x,student));
-  const result=await own();assert.deepEqual(result.counts,{recovery:1,training:0,messages:1,checkins:0});assert.deepEqual(result.data.recovery[0].body,recoveryBody);assert.equal(result.data.messages[0].body,'Own synthetic message');assert.ok(!JSON.stringify(result).includes('Third party synthetic reply'));assert.ok(!JSON.stringify(result).includes(id(8)));assert.equal(result.completeAccountExport,false);
+  const result=await own();assert.deepEqual(result.counts,{recovery:1,training:0,messages:1,checkins:1});assert.deepEqual(result.data.recovery[0].body,recoveryBody);assert.equal(result.data.messages[0].body,'Own synthetic message');assert.deepEqual(result.data.checkins[0].answers,answers);assert.ok(!JSON.stringify(result).includes('Third party synthetic review'));assert.ok(!JSON.stringify(result).includes('Third party synthetic reply'));assert.ok(!JSON.stringify(result).includes(id(8)));assert.equal(result.completeAccountExport,false);
   await f.db.exec(`reset role;update public.client_users set revoked_at=now() where organization_id='${org}' and client_id='${client}' and user_id='${student}';`);
   await login(f,4,0);assert.deepEqual((await own()).counts,result.counts);await assert.rejects(rpc('aura_student_recovery_day_v1',[org,client,student,today]));
   await login(f,4,86400);await assert.rejects(own());
