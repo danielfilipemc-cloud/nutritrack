@@ -644,6 +644,45 @@ test('Analytics aggregates retained cohorts, distinct active clients, consecutiv
   assert.equal(p.buckets.at(-1)?.activeClients,1);
   const extended=parseAnalytics(await read(90),org,90);assert.equal(extended.cohort.total,3);assert.equal(extended.membership.starts,3);assert.equal(extended.finance.periodReceivedCents,3000);assert.equal(extended.buckets.length,13);
   for(const secret of [client,sid,next,contact.name,contact.contact,'Synthetic service','Incorrect record'])assert.ok(!JSON.stringify(extended).includes(secret));
+  // Disposable fixture: 6,000 retained synthetic prospects split across tenants,
+  // with 120 Lisbon calendar days and records at both edges of each day.
+  await f.db.exec('reset role');
+  await f.db.query(`insert into app_private.crm_leads_v1(id,organization_id,name,channel,source,stage,revision,created_at)
+   select gen_random_uuid(),case when g<=3000 then $1::uuid else $2::uuid end,'Synthetic prospect','other','website','new',1,
+    (($3::date-(g%120)::integer)::timestamp+case when g%2=0 then interval '0 seconds' else interval '23 hours 59 minutes 59 seconds' end) at time zone 'Europe/Lisbon'
+   from generate_series(1,6000) g`,[org,id(20),today]);
+  // Use an independently stated expected count rather than the optimized projection.
+  const baseline=async(days:number)=>(await f.db.query<{day:string;n:number}>(`select ((created_at at time zone 'Europe/Lisbon')::date)::text day,count(*)::int n
+   from app_private.crm_leads_v1 where organization_id=$1 and not erased and (created_at at time zone 'Europe/Lisbon')::date between $2::date-($3::int-1) and $2::date group by 1 order by 1`,[org,today,days])).rows;
+  const counts30=await baseline(30),counts90=await baseline(90);
+  await f.db.exec('analyze app_private.crm_leads_v1');
+  const plan=async()=>{
+   const q=await f.db.query<{['QUERY PLAN']:unknown}>(`explain (format json) select count(*) from app_private.crm_leads_v1 where organization_id=$1 and not erased and created_at>=($2::date::timestamp at time zone 'Europe/Lisbon') and created_at<(($2::date+1)::timestamp at time zone 'Europe/Lisbon')`,[org,today]);
+   const value=q.rows[0]['QUERY PLAN'];const parsed=typeof value==='string'?JSON.parse(value):value;
+   const root=parsed[0].Plan;return {estimatedCost:Number(root['Total Cost']),mentionsCandidateIndex:JSON.stringify(root).includes('aura_perf_crm_retained_created_v1')};
+  };
+  const beforeIndex=await plan();
+  const indexSql=await readFile(new URL('../supabase/review/performance-indexes-v1.sql',import.meta.url),'utf8');
+  const crmIndex=indexSql.split('\n').find(line=>line.startsWith('create index aura_perf_crm_retained_created_v1 '));assert.ok(crmIndex);await f.db.exec(crmIndex);
+  await f.db.exec('analyze app_private.crm_leads_v1');
+  const afterIndex=await plan();assert.ok(Number.isFinite(beforeIndex.estimatedCost)&&Number.isFinite(afterIndex.estimatedCost));
+  console.log(JSON.stringify({scope:'disposable-crm-query-plan',beforeIndex,afterIndex}));
+  await login(f,1,0);
+  for(const [days,counts] of [[30,counts30],[90,counts90]] as const){
+   const times:number[]=[];
+   for(let i=0;i<5;i++){
+    const t=performance.now();const actual=parseAnalytics(await read(days),org,days);times.push(performance.now()-t);
+    assert.equal(actual.cohort.total,counts.reduce((s,row)=>s+row.n,0));
+    for(const bucket of actual.buckets)assert.equal(bucket.leads,counts.filter(row=>row.day>=bucket.from&&row.day<=bucket.to).reduce((s,row)=>s+row.n,0));
+    assert.deepEqual(actual.finance,{...p.finance,periodReceivedCents:days===30?2000:3000});
+   }
+   times.sort((a,b)=>a-b);
+   console.log(JSON.stringify({scope:'disposable-analytics-smoke',rows:6000,days,iterations:times.length,medianMs:Math.round(times[2]),maxMs:Math.round(times[4])}));
+  }
+  // Return to the small baseline for the existing role/tenant assertions.
+  await f.db.exec("reset role;delete from app_private.crm_leads_v1 where name='Synthetic prospect' and channel='other';");
+  await login(f,1,0);
+
   await assert.rejects(read(31));await login(f,3,0);assert.deepEqual(parseAnalytics(await read(30,id(3)),org,30),p);
   await login(f,2,0);await assert.rejects(read(30,id(2)));await login(f,4,0);await assert.rejects(read(30,id(4)));
   await login(f,5,0);await assert.rejects(read(30,id(5)));assert.equal(parseAnalytics(await read(30,id(5),id(20)),id(20),30).cohort.total,0);
@@ -651,11 +690,11 @@ test('Analytics aggregates retained cohorts, distinct active clients, consecutiv
  }finally{await f.db.close();}
 });
 
-test('Integrated release rehearsal: all 21 candidate SQL sources coexist; effective ACL and live-session boundaries',async()=>{
+test('Integrated release rehearsal: all 22 candidate SQL sources coexist; effective ACL and live-session boundaries',async()=>{
  const {createHash}=await import('node:crypto');
  const inventory=JSON.parse(await readFile(new URL('../docs/review/aura-release-inventory.json',import.meta.url),'utf8')) as {version:number;scope:string;sources:{file:string;blobSha:string}[];tables:string[];functions:string[];authenticatedFunctions:string[]};
  assert.equal(inventory.version,1);assert.equal(inventory.scope,'disposable-review-only');
- assert.equal(inventory.sources.length,21);assert.equal(inventory.tables.length,29);assert.equal(inventory.functions.length,136);assert.equal(inventory.authenticatedFunctions.length,90);
+ assert.equal(inventory.sources.length,22);assert.equal(inventory.tables.length,29);assert.equal(inventory.functions.length,136);assert.equal(inventory.authenticatedFunctions.length,90);
  const f=await fixture(),org=id(10),client=id(100),owner=id(1),student=id(4),today=businessToday();
  const rpc=async(name:string,args:unknown[])=>(await f.db.query<{x:unknown}>('select '+name+'('+args.map((_,i)=>'$'+(i+1)).join(',')+') x',args)).rows[0].x;
  try{
@@ -673,6 +712,10 @@ test('Integrated release rehearsal: all 21 candidate SQL sources coexist; effect
     (has_table_privilege('authenticated',c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') or has_any_column_privilege('authenticated',c.oid,'SELECT,INSERT,UPDATE,REFERENCES')) authenticated
     from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname in ('public','app_private') and c.relkind in ('r','p','v','m','f')`)).rows.filter(x=>!baselineTables.includes(x.name));
   assert.deepEqual(tables.map(t=>t.name).sort(),inventory.tables);
+  const performanceIndexes=(await f.db.query<{name:string;valid:boolean}>(`select c.relname name,i.indisvalid valid from pg_index i join pg_class c on c.oid=i.indexrelid join pg_namespace n on n.oid=c.relnamespace where n.nspname='app_private' and c.relname like 'aura_perf_%' order by c.relname`)).rows;
+  assert.deepEqual(performanceIndexes.map(i=>i.name),['aura_perf_checkin_student_v1','aura_perf_crm_retained_created_v1','aura_perf_photo_owner_history_v1','aura_perf_publication_recipient_v1','aura_perf_recovery_owner_v1','aura_perf_thread_student_v1','aura_perf_training_student_v1']);
+  assert.ok(performanceIndexes.every(i=>i.valid));
+
   for(const t of tables){assert.ok(t.rls,t.name+' requires RLS');assert.equal(t.anon,false,t.name+' anonymous raw access');assert.equal(t.authenticated,false,t.name+' authenticated raw access');}
   const functions=(await f.db.query<{name:string;signature:string;definer:boolean;config:string|null;anon:boolean;authenticated:boolean}>(`select n.nspname||'.'||p.proname name,pg_get_function_identity_arguments(p.oid) signature,p.prosecdef definer,array_to_string(p.proconfig,',') config,
     has_function_privilege('anon',p.oid,'EXECUTE') anon,has_function_privilege('authenticated',p.oid,'EXECUTE') authenticated

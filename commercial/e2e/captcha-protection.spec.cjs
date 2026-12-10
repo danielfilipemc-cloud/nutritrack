@@ -6,7 +6,7 @@ async function stub(page){
  const calls=[];
  await page.route(url=>url.origin==='https://challenges.cloudflare.com',r=>{
   if(new URL(r.request().url()).pathname!=='/turnstile/v0/api.js')return r.abort();
-  return r.fulfill({contentType:'application/javascript',body:`(()=>{let n=0,widgets=new Map();window.turnstile={render(el,o){const id=String(++n);widgets.set(id,el);const b=document.createElement('button');b.type='button';b.textContent='Resolver desafio fictício';b.onclick=()=>o.callback('fixture-token-'+id);el.append(b);const e=document.createElement('button');e.type='button';e.textContent='Expirar desafio fictício';e.onclick=()=>o['expired-callback']();el.append(e);return id;},remove(id){widgets.get(id)?.replaceChildren();widgets.delete(id);}};})();`});
+  return r.fulfill({contentType:'application/javascript',body:`(()=>{let n=0,widgets=new Map();window.turnstile={render(el,o){const id=String(++n);widgets.set(id,el);const b=document.createElement('button');b.type='button';b.textContent='Resolver desafio fictício';b.dataset.fixtureToken='fixture-token-'+id;b.onclick=()=>o.callback('fixture-token-'+id);el.append(b);const e=document.createElement('button');e.type='button';e.textContent='Expirar desafio fictício';e.onclick=()=>o['expired-callback']();el.append(e);return id;},remove(id){widgets.get(id)?.replaceChildren();widgets.delete(id);}};})();`});
  });
  await page.route(url=>url.origin==='https://aura-test.supabase.co',r=>{
   if(r.request().method()==='OPTIONS')return reply(r,{});
@@ -19,7 +19,7 @@ async function stub(page){
  });
  return {calls,count:()=>serial};
 }
-const solve=page=>page.getByRole('button',{name:'Resolver desafio fictício'}).click();
+const solve=async page=>{const b=page.getByRole('button',{name:'Resolver desafio fictício'});const token=await b.getAttribute('data-fixture-token');expect(token).toMatch(/^fixture-token-\d+$/);await b.click();return token;};
 test('Protected login is disabled by default',async({page})=>{
  test.skip(enabled,'Default-off build only');await page.goto('/entrar');await expect(page.getByRole('heading',{name:'Entrada protegida indisponível'})).toBeVisible();
 });
@@ -29,12 +29,12 @@ test('Protected login cannot submit before challenge, consumes each token once a
  const submit=page.getByRole('button',{name:'Entrar com verificação'});
  await expect(submit).toBeDisabled();await page.locator('form').evaluate(form=>form.requestSubmit());expect(f.count()).toBe(0);
  await solve(page);await expect(submit).toBeEnabled();await page.getByRole('button',{name:'Expirar desafio fictício'}).click();await expect(submit).toBeDisabled();
- await page.getByRole('button',{name:'Repetir verificação'}).click();await solve(page);await submit.click();
+ await page.getByRole('button',{name:'Repetir verificação'}).click();const first=await solve(page);await submit.click();
  await expect(page.getByText('Credenciais inválidas ou acesso indisponível.',{exact:false})).toBeVisible();expect(f.count()).toBe(1);
- expect(f.calls[0].body.gotrue_meta_security.captcha_token).toBe('fixture-token-2');
+ expect(f.calls[0].body.gotrue_meta_security.captcha_token).toBe(first);
  await expect(submit).toBeDisabled();await page.getByLabel('Palavra-passe',{exact:true}).fill('synthetic-password');
- await solve(page);await submit.click();await expect.poll(()=>f.count()).toBe(2);
- expect(f.calls[1].body.gotrue_meta_security.captcha_token).toBe('fixture-token-3');
+ const second=await solve(page);await submit.click();await expect.poll(()=>f.count()).toBe(2);
+ expect(f.calls[1].body.gotrue_meta_security.captcha_token).toBe(second);expect(second).not.toBe(first);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2)).toBe(true);
 });
 test('Recovery sends challenge to Supabase without an automatic retry',async({page})=>{
