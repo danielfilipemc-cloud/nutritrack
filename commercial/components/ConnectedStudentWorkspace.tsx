@@ -91,7 +91,7 @@ export default function ConnectedStudentWorkspace(){
  }
  return <main className="shell aura-personal-workspace" id="main-content" tabIndex={-1}>
   <header><div><AuraBrand/><p>Área do aluno</p></div><a className="outline link" href="/aluno/acompanhamento">Resumo pessoal</a></header>
-  <h1>Acompanhamento integrado</h1>{progressEnabled&&<a className="outline link" href="/aluno/progresso/privacidade">Privacidade das fotografias</a>}
+  <h1>Acompanhamento integrado</h1>{process.env.NEXT_PUBLIC_AURA_PRIVACY_OWN_RECORDS==='1'&&<a className="outline link" href="/aluno/privacidade">Os meus dados</a>}{progressEnabled&&<a className="outline link" href="/aluno/progresso/privacidade">Privacidade das fotografias</a>}
   <p>Consulta o teu plano, regista o dia e acompanha a tua evolução. A sessão e as permissões são verificadas no servidor.</p>
   {scopes.length>1&&<label>Acompanhamento<select value={choice} disabled={status==='checking'} onChange={e=>select(e.target.value)}><option value="">Escolher acompanhamento</option>{scopes.map((s,i)=><option key={studentScopeKey(s)} value={studentScopeKey(s)}>Acompanhamento {i+1}</option>)}</select></label>}
   <button type="button" className="outline" onClick={revalidate}>Verificar sessão</button>
