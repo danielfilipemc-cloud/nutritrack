@@ -11,6 +11,7 @@ import AuraBrand from './AuraBrand';
 import TrainingWorkspace from './TrainingWorkspace';
 import RecoveryWorkspace from './RecoveryWorkspace';
 import StudentSharedResults from './StudentSharedResults';
+import ConnectWorkspace from './ConnectWorkspace';
 import StudentToday from './StudentToday';
 import NutritionWorkspace from './NutritionWorkspace';
 import PersonalMealPlan from './PersonalMealPlan';
@@ -19,7 +20,8 @@ import PersonalEvolution from './PersonalEvolution';
 
 type Context={userId:string;scope:StudentScope;day:string;generation:number};
 type Status='checking'|'choose'|'empty'|'denied'|'ready';
-type Area='today'|'training'|'recovery'|'evolution'|'nutrition'|'plan';
+type Area='today'|'training'|'recovery'|'evolution'|'nutrition'|'plan'|'connect';
+const connectEnabled=process.env.NEXT_PUBLIC_AURA_CONNECT==='1';
 const todayEnabled=process.env.NEXT_PUBLIC_AURA_TODAY==='1';
 const planEnabled=todayEnabled&&process.env.NEXT_PUBLIC_AURA_PERSONAL_PLAN==='1';
 const clean=():ConnectedGuard=>({dirty:false,pending:false});
@@ -109,7 +111,7 @@ function ConnectedModules({context,onGuardChange,authorized,revalidation}:{conte
   return decision!=='confirm'||window.confirm('Descartar alterações não guardadas?');
  }
  function navigate(next:Area){if(next!==area&&permit()){notify(clean());setArea(next);setMessage('');}}
- const tabs:readonly (readonly [Area,string])[]=[...(todayEnabled?[['today','Hoje'] as const]:[]),['training','Treino'],...(todayEnabled?[['nutrition','Diário alimentar'] as const]:[]),...(planEnabled?[['plan','Plano alimentar'] as const]:[]),['recovery','Recuperação'],['evolution','Evolução']];
+ const tabs:readonly (readonly [Area,string])[]=[...(todayEnabled?[['today','Hoje'] as const]:[]),['training','Treino'],...(todayEnabled?[['nutrition','Diário alimentar'] as const]:[]),...(planEnabled?[['plan','Plano alimentar'] as const]:[]),['recovery','Recuperação'],['evolution','Evolução'],...(connectEnabled?[['connect','Mensagens'] as const]:[])];
  const showPlans=area==='training'||area==='evolution'||area==='today';
  const training=useMemo(()=>ports&&planId?ports.training(planId):null,[ports,planId]);
  const noTraining=useCallback(async()=>{throw Error('No plan selected');},[]);
@@ -119,13 +121,14 @@ function ConnectedModules({context,onGuardChange,authorized,revalidation}:{conte
   <nav className="aura-nutrition-tabs" aria-label="Módulos do acompanhamento">{tabs.map(([v,label])=><button type="button" className="outline" key={v} aria-pressed={area===v} onClick={()=>navigate(v)}>{label}</button>)}</nav>
   <p role="status">{message}</p>
   {showPlans&&<>{loading?<p>A consultar planos disponibilizados…</p>:plans?<>
-   {plans.planIds.length===0?<p>Sem planos disponibilizados ou histórico de treino nesta conta.</p>:area!=='recovery'&&<label>Plano de treino<select value={planId??''} onChange={e=>{if(permit()){notify(clean());setPlanId(e.target.value||null);setMessage('');}}}><option value="">Selecionar plano</option>{plans.planIds.map((id,i)=><option value={id} key={id}>Plano {i+1}</option>)}</select></label>}
+   {plans.planIds.length===0?<p>Sem planos disponibilizados ou histórico de treino nesta conta.</p>:<label>Plano de treino<select value={planId??''} onChange={e=>{if(permit()){notify(clean());setPlanId(e.target.value||null);setMessage('');}}}><option value="">Selecionar plano</option>{plans.planIds.map((id,i)=><option value={id} key={id}>Plano {i+1}</option>)}</select></label>}
    {plans.hasMore&&<p>Primeiros 25 planos; poderão existir outros.</p>}
   </>:<p>Planos indisponíveis.</p>}
   <button type="button" className="outline" disabled={loading} onClick={()=>{if(permit()){notify(clean());setPlanId(null);setAttempt(n=>n+1);}}}>Atualizar lista de planos</button></>}
   {todayEnabled&&area==='today'&&authorized&&!loading&&<StudentToday key={revalidation+':'+(planId??'none')} scope={scope} userId={userId} day={day} planId={planId} training={training} recovery={ports.recovery} planEnabled={planEnabled} onTraining={()=>navigate('training')} onRecovery={()=>navigate('recovery')} onNutrition={()=>navigate('nutrition')} onPlan={()=>navigate('plan')}/>}
   {todayEnabled&&area==='nutrition'&&<NutritionWorkspace key={identityKey} access="student" org={scope.organizationId} clientId={scope.clientId} userId={userId} onDirtyChange={(dirty,pending=false)=>notify({dirty,pending})}/>}
   {planEnabled&&area==='plan'&&<PersonalMealPlan key={identityKey} org={scope.organizationId} clientId={scope.clientId} userId={userId} active={authorized} onDirtyChange={(dirty,pending=false)=>notify({dirty,pending})}/>}
+  {connectEnabled&&area==='connect'&&<ConnectWorkspace scope={scope} userId={userId} audience="student" enabled={authorized} onGuardChange={notify}/>}
   {area==='training'&&training&&planId&&<TrainingWorkspace identityKey={identityKey} scope={scope} planId={planId} audience="student" today={day} transport={training} onGuardChange={notify}/>}
   {area==='recovery'&&<RecoveryWorkspace identityKey={identityKey} scope={scope} today={day} transport={ports.recovery} training={training&&planId?{planId,read:training.read}:undefined} onGuardChange={notify}/>}
   {area==='evolution'&&<PersonalEvolution identityKey={identityKey} scope={scope} today={day} planId={planId} trainingRead={training?.read??noTraining} recoveryRead={ports.recovery.readWindow} nutritionRangeRead={nutritionRangeRead} assessmentRead={ports.publishedAssessments}/>}
