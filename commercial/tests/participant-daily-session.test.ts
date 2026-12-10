@@ -651,11 +651,11 @@ test('Analytics aggregates retained cohorts, distinct active clients, consecutiv
  }finally{await f.db.close();}
 });
 
-test('Integrated release rehearsal: all 20 candidate SQL sources coexist; effective ACL and live-session boundaries',async()=>{
+test('Integrated release rehearsal: all 21 candidate SQL sources coexist; effective ACL and live-session boundaries',async()=>{
  const {createHash}=await import('node:crypto');
  const inventory=JSON.parse(await readFile(new URL('../docs/review/aura-release-inventory.json',import.meta.url),'utf8')) as {version:number;scope:string;sources:{file:string;blobSha:string}[];tables:string[];functions:string[];authenticatedFunctions:string[]};
  assert.equal(inventory.version,1);assert.equal(inventory.scope,'disposable-review-only');
- assert.equal(inventory.sources.length,20);assert.equal(inventory.tables.length,28);assert.equal(inventory.functions.length,132);assert.equal(inventory.authenticatedFunctions.length,86);
+ assert.equal(inventory.sources.length,21);assert.equal(inventory.tables.length,29);assert.equal(inventory.functions.length,136);assert.equal(inventory.authenticatedFunctions.length,90);
  const f=await fixture(),org=id(10),client=id(100),owner=id(1),student=id(4),today=businessToday();
  const rpc=async(name:string,args:unknown[])=>(await f.db.query<{x:unknown}>('select '+name+'('+args.map((_,i)=>'$'+(i+1)).join(',')+') x',args)).rows[0].x;
  try{
@@ -764,13 +764,34 @@ test('Integrated release rehearsal: all 20 candidate SQL sources coexist; effect
   assert.equal(inventoryPreview.linkedCandidates.profiles,1);assert.equal(inventoryPreview.staffMembership,false);
   assert.ok(!JSON.stringify(inventoryPreview).includes(student));assert.ok(!JSON.stringify(inventoryPreview).includes('Own synthetic message'));assert.ok(!JSON.stringify(inventoryPreview).includes('fixture-v1'));
   await assert.rejects(preview(owner,org,erasureId,1));
+  const {parseRetentionProposals}=await import('../lib/privacy-retention-proposals');
+  const retentionRead=(actor=owner,o=org)=>rpc('aura_privacy_retention_proposals_read_v1',[o,actor]);
+  const retentionSave=(n:number,expected:number,b:unknown,actor=owner,o=org,cat='photos')=>rpc('aura_privacy_retention_proposal_save_v1',[o,actor,cat,id(n),expected,JSON.stringify(b)]) as Promise<{revision:number;replayed:boolean}>;
+  const manual={mode:'manual-review',days:null,anchor:null,reference:'fixture_review'};
+  const timed={mode:'time-limited',days:30,anchor:'end-of-service',reference:'fixture_review_2'};
+  assert.deepEqual(parseRetentionProposals(await retentionRead(),org).items,[]);
+  await assert.rejects(retentionSave(11001,0,{...manual,days:30}));
+  await assert.rejects(retentionSave(11001,0,{...timed,days:0}));
+  await assert.rejects(retentionSave(11001,0,{...timed,reference:'person@example.invalid'}));
+  await assert.rejects(retentionSave(11001,0,manual,owner,org,'unknown'));
+  assert.equal((await retentionSave(11001,0,manual)).revision,1);
+  assert.equal((await retentionSave(11001,0,manual)).replayed,true);
+  await assert.rejects(retentionSave(11001,0,timed));await assert.rejects(retentionSave(11002,0,timed));
+  assert.equal((await retentionSave(11002,1,timed)).revision,2);
+  assert.equal((await retentionSave(11001,0,manual)).replayed,true);
+  const proposed=parseRetentionProposals(await retentionRead(),org);
+  assert.equal(proposed.effective,false);assert.equal(proposed.items.length,1);assert.equal(proposed.items[0].revision,2);assert.equal(proposed.items[0].days,30);
+  await assert.rejects(f.db.query('select * from app_private.retention_policies'));
+  assert.deepEqual(parseErasurePreview(await preview(),org,erasureId,2).legacyRetentionConfigured,inventoryPreview.legacyRetentionConfigured);
+  await assert.rejects(f.db.query('select * from app_private.privacy_retention_proposals_v1'));
+
   await login(f,4,0);assert.deepEqual((await own()).counts,result.counts);
 
   await login(f,8,0);await assert.rejects(cases(id(8),null,caseId));await assert.rejects(act(id(8),false,caseId,10906,1,'withdraw',{}));
   await login(f,2,0);await assert.rejects(cases(id(2),org));
   await f.db.exec(`reset role;insert into auth.mfa_factors(user_id,status,factor_type) values('${id(3)}','verified','totp'),('${id(5)}','verified','totp');`);
-  await login(f,3,0);await assert.rejects(preview(id(3)));await assert.rejects(cases(id(3),org));await assert.rejects(act(id(3),true,caseId,10906,1,'review',{}));
-  await login(f,5,0);await assert.rejects(preview(id(5),id(20)));await assert.rejects(cases(id(5),org,caseId));assert.equal(parsePrivacyCases(await cases(id(5),id(20)),id(20),null,null).items.length,0);
+  await login(f,3,0);await assert.rejects(retentionRead(id(3)));await assert.rejects(retentionSave(11003,2,manual,id(3)));await assert.rejects(preview(id(3)));await assert.rejects(cases(id(3),org));await assert.rejects(act(id(3),true,caseId,10906,1,'review',{}));
+  await login(f,5,0);assert.deepEqual(parseRetentionProposals(await retentionRead(id(5),id(20)),id(20)).items,[]);await assert.rejects(retentionRead(id(5)));await assert.rejects(preview(id(5),id(20)));await assert.rejects(cases(id(5),org,caseId));assert.equal(parsePrivacyCases(await cases(id(5),id(20)),id(20),null,null).items.length,0);
   await assert.rejects(act(id(5),true,caseId,10906,1,'review',{},id(20)));
 
   await login(f,1,0);const queue=parsePrivacyCases(await cases(owner,org,caseId),org,null,caseId);assert.equal(queue.selected?.subjectId,student);assert.equal(queue.items.length,2);
@@ -800,6 +821,6 @@ test('Integrated release rehearsal: all 20 candidate SQL sources coexist; effect
   await f.db.exec(`reset role;delete from auth.sessions where user_id in ('${owner}','${student}');`);
   await login(f,4,0);for(const [name,args] of studentCalls)await assert.rejects(rpc(name,args),name+' revoked session');await assert.rejects(rpc('aura_privacy_own_records_v1',[student]));await assert.rejects(cases());
   await login(f,1,0);for(const [name,args] of managerCalls)await assert.rejects(rpc(name,args),name+' revoked session');
-  await f.db.exec('reset role;set role anon');for(const [name,args] of [...studentCalls,...managerCalls])await assert.rejects(rpc(name,args),name+' anonymous');await assert.rejects(rpc('aura_privacy_own_records_v1',[student]));await assert.rejects(cases());await assert.rejects(consent());await assert.rejects(preview());
+  await f.db.exec('reset role;set role anon');for(const [name,args] of [...studentCalls,...managerCalls])await assert.rejects(rpc(name,args),name+' anonymous');await assert.rejects(rpc('aura_privacy_own_records_v1',[student]));await assert.rejects(cases());await assert.rejects(consent());await assert.rejects(preview());await assert.rejects(retentionRead());
  }finally{await f.db.close();}
 });
