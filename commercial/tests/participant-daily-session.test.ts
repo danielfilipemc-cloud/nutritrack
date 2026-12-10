@@ -861,6 +861,52 @@ test('Integrated release rehearsal: all 22 candidate SQL sources coexist; effect
   for(const [name,args] of managerCalls)await assert.rejects(rpc(name,args),name);
   await login(f,1,0);for(const [name,args] of managerCalls)await rpc(name,args);await assert.rejects(preview());
   for(const [name,args] of studentCalls)await assert.rejects(rpc(name,args),name);
+
+  // Archive only this synthetic disposable database, not any real Supabase project.
+  // Restored sessions must never be treated as fresh authentication.
+  const {snapshotLocalDevelopment,restoreLocalDevelopment}=await import('../scripts/local-recovery');
+  await f.db.exec("reset role;select set_config('request.jwt.claim.sub','',false);select set_config('request.jwt.claims','{}',false);");
+  const backupStarted=performance.now(),backup=await snapshotLocalDevelopment(f.db);
+  const backupMs=Math.round(performance.now()-backupStarted);
+  const damaged=backup.bytes.slice();damaged[0]^=1;await assert.rejects(restoreLocalDevelopment(damaged,backup.manifest),/integrity/);
+  const restoreStarted=performance.now(),restored=await restoreLocalDevelopment(backup.bytes,backup.manifest);
+  try{
+   const restoredRpc=async(name:string,args:unknown[])=>(await restored.query<{x:unknown}>('select '+name+'('+args.map((_,i)=>'
+  await login(f,4,0);for(const [name,args] of studentCalls)await assert.rejects(rpc(name,args),name+' revoked session');await assert.rejects(rpc('aura_privacy_own_records_v1',[student]));await assert.rejects(cases());
+  await login(f,1,0);for(const [name,args] of managerCalls)await assert.rejects(rpc(name,args),name+' revoked session');
+  await f.db.exec('reset role;set role anon');for(const [name,args] of [...studentCalls,...managerCalls])await assert.rejects(rpc(name,args),name+' anonymous');await assert.rejects(rpc('aura_privacy_own_records_v1',[student]));await assert.rejects(cases());await assert.rejects(consent());await assert.rejects(preview());await assert.rejects(retentionRead());
+ }finally{await f.db.close();}
+});
++(i+1)).join(',')+') x',args)).rows[0].x;
+   const restoredLogin=async(n:number,sid:string)=>{
+    const actor=id(n),claims={sub:actor,session_id:sid,exp:Math.floor(Date.now()/1000)+900,aal:'aal2',amr:[{method:'totp',timestamp:Math.floor(Date.now()/1000)}]};
+    await restored.exec('reset role;set role authenticated;');
+    await restored.query("select set_config('request.jwt.claim.sub',$1,false),set_config('request.jwt.claims',$2,false)",[actor,JSON.stringify(claims)]);
+   };
+   // This is a PGlite test fixture, NOT a recipe for provider Auth session management.
+   await restored.exec("reset role;delete from auth.sessions;");
+   await restoredLogin(4,id(9004));await assert.rejects(restoredRpc('aura_privacy_own_records_v1',[student]));
+   await restoredLogin(1,id(9001));await assert.rejects(restoredRpc('aura_analytics_business_v1',[org,owner,30]));
+   await restored.exec('reset role');
+   const tables=(await restored.query<{name:string}>(`select n.nspname||'.'||c.relname name from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='app_private' and c.relkind='r'`)).rows.map(x=>x.name);
+   assert.ok(inventory.tables.every(t=>tables.includes(t)));
+   const indexes=(await restored.query<{n:number}>(`select count(*)::int n from pg_index i join pg_class c on c.oid=i.indexrelid where c.relname like 'aura_perf_%' and i.indisvalid`)).rows[0].n;assert.equal(indexes,7);
+   // Fresh synthetic session rows allow SQL-level authorization checks, not real Auth.
+   for(const n of [1,4,8])await restored.query("insert into auth.sessions(id,user_id,created_at,aal,factor_id) select $1,$2,now(),'aal2',id from auth.mfa_factors where user_id=$2 and status='verified' limit 1",[id(12000+n),id(n)]);
+   await restoredLogin(4,id(12004));
+   const recovered=parseOwnRecords(await restoredRpc('aura_privacy_own_records_v1',[student]),student);
+   assert.deepEqual(recovered.data,result.data);assert.deepEqual(recovered.counts,result.counts);
+   const recoveredCase=parsePrivacyCases(await restoredRpc('aura_privacy_cases_read_v1',[student,null,null,caseId]),null,null,caseId);
+   assert.deepEqual(recoveredCase,completed);
+   await assert.rejects(restored.query('select * from app_private.privacy_cases_v1'));
+   await assert.rejects(restoredRpc('aura_analytics_business_v1',[org,owner,30]));
+   await restoredLogin(8,id(12008));await assert.rejects(restoredRpc('aura_privacy_own_records_v1',[student]));
+   await restoredLogin(1,id(12001));assert.deepEqual(parseRetentionProposals(await restoredRpc('aura_privacy_retention_proposals_read_v1',[org,owner]),org),proposed);
+   await assert.rejects(restoredRpc('aura_privacy_own_records_v1',[student]));
+   await restored.exec("reset role;set role anon");
+   await assert.rejects(restoredRpc('aura_privacy_own_records_v1',[student]));
+   console.log(JSON.stringify({scope:'synthetic-integrated-recovery',candidateSources:inventory.sources.length,archiveBytes:backup.bytes.length,backupMs,restoreAndVerifyMs:Math.round(performance.now()-restoreStarted),tamperRejected:true,oldSessionsDenied:true,recordsVerified:true}));
+  }finally{await restored.close();}
   await f.db.exec(`reset role;delete from auth.sessions where user_id in ('${owner}','${student}');`);
   await login(f,4,0);for(const [name,args] of studentCalls)await assert.rejects(rpc(name,args),name+' revoked session');await assert.rejects(rpc('aura_privacy_own_records_v1',[student]));await assert.rejects(cases());
   await login(f,1,0);for(const [name,args] of managerCalls)await assert.rejects(rpc(name,args),name+' revoked session');
