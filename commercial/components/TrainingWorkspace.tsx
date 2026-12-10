@@ -8,6 +8,7 @@ import type {TrainingWriteV1} from '../lib/training-write';
 import {trainingObservations} from '../lib/training-observations';
 import TrainingWeeklySummary from './TrainingWeeklySummary';
 import {trainingExercise} from '../lib/training-catalog';
+import ExerciseLibrary from './ExerciseLibrary';
 import TrainingPlanEditor from './TrainingPlanEditor';
 import TrainingExecutionEditor from './TrainingExecutionEditor';
 import {useDraftNavigation} from '../lib/use-draft-navigation';
@@ -59,7 +60,7 @@ function ScopedTrainingWorkspace(p:Props){
  {professional.draft&&p.recipient&&<button disabled={disabled||dirty||stale} onClick={()=>send({requestId:crypto.randomUUID(),planId:p.planId,operation:'publish',expected:professional.stateRevision,body:{recipientUserId:p.recipient!.id}},'Disponibilizar a versão guardada a '+p.recipient!.label+'?')}>Publicar para {p.recipient.label}</button>}
  {professional.active&&<button disabled={disabled||dirty||stale} onClick={()=>send({requestId:crypto.randomUUID(),planId:p.planId,operation:'withdraw',expected:professional.stateRevision,body:null},'Retirar a publicação sem apagar o histórico?')}>Retirar publicação</button>}</>}
  </>}
- {model?.audience==='student'&&<><h3>O meu treino</h3>{model.active?<><p>{model.active.plan.title} · versão {model.active.plan.revision}</p>{model.active.plan.sessions.map(s=><button type="button" key={s.id} disabled={disabled||!!execution} onClick={()=>{setExecution(newTrainingExecution(model.active!,s.id,p.today));setRequestId(crypto.randomUUID());markDirty();}}>Iniciar {s.title}</button>)}
+ {model?.audience==='student'&&<><h3>O meu treino</h3>{model.active?<><p>{model.active.plan.title} · versão {model.active.plan.revision}</p>{process.env.NEXT_PUBLIC_AURA_EXERCISE_LIBRARY==='1'&&!execution&&<details><summary>Biblioteca dos exercícios do plano</summary><ExerciseLibrary exerciseIds={[...new Set(model.active.plan.sessions.flatMap(s=>s.blocks.flatMap(b=>b.items.map(i=>i.exerciseId))))]}/></details>}{model.active.plan.sessions.map(s=><button type="button" key={s.id} disabled={disabled||!!execution} onClick={()=>{setExecution(newTrainingExecution(model.active!,s.id,p.today));setRequestId(crypto.randomUUID());markDirty();}}>Iniciar {s.title}</button>)}
  {execution&&<TrainingExecutionEditor active={model.active} scope={p.scope} today={p.today} requestId={requestId} value={execution} disabled={disabled} onChange={v=>{setExecution(v);markDirty();}} onPrepare={c=>send(c,'Guardar os resultados registados?')}/>}</>:<p>Sem plano disponibilizado.</p>}{execution&&!model.active&&<p role="alert">A publicação foi retirada. O rascunho não foi enviado.</p>}</>}
  {dirty&&model&&<button type="button" className="outline" disabled={disabled} onClick={discard}>Descartar alterações</button>}
  {model&&<><h3>Histórico de execuções</h3><p>{model.hasMore?'Apenas os 50 registos carregados.':'Registos carregados: '+model.executions.length}</p>

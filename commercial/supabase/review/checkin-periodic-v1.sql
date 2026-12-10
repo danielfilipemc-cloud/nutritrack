@@ -118,23 +118,8 @@ create function app_private.checkin_counts_v1(o uuid,u uuid,clients uuid[])
 returns jsonb language plpgsql security definer set search_path='' as $f$
 declare a uuid:=auth.uid();result jsonb;claims jsonb:=coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb;
 begin
- if a is null or a is distinct from u or not exists(select 1 from public.organization_members m join auth.users au on au.id=m.user_id where m.organization_id=o and m.user_id=a and au.email_confirmed_at is not null and (au.banned_until is null or au.banned_until<=statement_timestamp())) or coalesce(claims->>'exp','') !~ '^[0-9]{1,12} raise exception using errcode='42501',message='Check-in counts denied';end if;
+ if a is null or a is distinct from u or not exists(select 1 from public.organization_members m join auth.users au on au.id=m.user_id where m.organization_id=o and m.user_id=a and au.email_confirmed_at is not null and (au.banned_until is null or au.banned_until<=statement_timestamp())) or coalesce(claims->>'exp','') !~ '^[0-9]{1,12}$' then raise exception using errcode='42501',message='Check-in counts denied';end if;
  if (claims->>'exp')::bigint<=extract(epoch from statement_timestamp()) then raise exception using errcode='42501',message='Check-in counts denied';end if;
- perform app_private.require_aal2_session();
- if clients is null or cardinality(clients)>25 or array_position(clients,null) is not null or cardinality(clients)<>(select count(distinct x) from unnest(clients) x) then raise exception using errcode='22023',message='Invalid client list';end if;
- select coalesce(jsonb_agg(jsonb_build_object('clientId',q.client_id,'pendingReview',q.pending,'overdue',q.overdue) order by q.client_id),'[]'::jsonb) into result from (
- select x.client_id,count(t.id) filter(where t.state='submitted') as pending,count(t.id) filter(where t.state='invited' and t.due_on<app_private.business_today()) as overdue
- from unnest(clients) x(client_id) left join app_private.checkins_v1 t on t.organization_id=o and t.client_id=x.client_id and t.staff_id=a and app_private.checkin_current_v1(t)
- where app_private.connect_staff_allowed_v1(o,x.client_id,a) and app_private.can_access_client(o,x.client_id,'profile',false) group by x.client_id) q;
- return result;
-end;$f$;
-create function public.aura_checkin_list_v1(o uuid,c uuid,u uuid,audience text,after_id uuid) returns jsonb language sql security invoker set search_path='' as $f$select app_private.checkin_list_v1(o,c,u,audience,after_id);$f$;
-create function public.aura_checkin_action_v1(o uuid,c uuid,u uuid,audience text,tid uuid,rid uuid,op text,expected integer,b jsonb) returns jsonb language sql security invoker set search_path='' as $f$select app_private.checkin_action_v1(o,c,u,audience,tid,rid,op,expected,b);$f$;
-create function public.aura_checkin_counts_v1(o uuid,u uuid,clients uuid[]) returns jsonb language sql security invoker set search_path='' as $f$select app_private.checkin_counts_v1(o,u,clients);$f$;
-revoke all on function app_private.checkin_current_v1(app_private.checkins_v1),app_private.checkin_view_v1(app_private.checkins_v1),app_private.checkin_answers_valid_v1(jsonb) from public,anon,authenticated;
-revoke all on function app_private.checkin_list_v1(uuid,uuid,uuid,text,uuid),public.aura_checkin_list_v1(uuid,uuid,uuid,text,uuid),app_private.checkin_action_v1(uuid,uuid,uuid,text,uuid,uuid,text,integer,jsonb),public.aura_checkin_action_v1(uuid,uuid,uuid,text,uuid,uuid,text,integer,jsonb),app_private.checkin_counts_v1(uuid,uuid,uuid[]),public.aura_checkin_counts_v1(uuid,uuid,uuid[]) from public,anon,authenticated;
-grant execute on function app_private.checkin_list_v1(uuid,uuid,uuid,text,uuid),public.aura_checkin_list_v1(uuid,uuid,uuid,text,uuid),app_private.checkin_action_v1(uuid,uuid,uuid,text,uuid,uuid,text,integer,jsonb),public.aura_checkin_action_v1(uuid,uuid,uuid,text,uuid,uuid,text,integer,jsonb),app_private.checkin_counts_v1(uuid,uuid,uuid[]),public.aura_checkin_counts_v1(uuid,uuid,uuid[]) to authenticated;
- then raise exception using errcode='42501',message='Check-in counts denied';end if;
  perform app_private.require_aal2_session();
  if clients is null or cardinality(clients)>25 or array_position(clients,null) is not null or cardinality(clients)<>(select count(distinct x) from unnest(clients) x) then raise exception using errcode='22023',message='Invalid client list';end if;
  select coalesce(jsonb_agg(jsonb_build_object('clientId',q.client_id,'pendingReview',q.pending,'overdue',q.overdue) order by q.client_id),'[]'::jsonb) into result from (

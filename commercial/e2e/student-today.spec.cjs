@@ -26,6 +26,14 @@ test('Today opens by default with separated plan/diary, scoped session checks an
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2)).toBe(true);
  diary=false;await view.getByRole('button',{name:'Atualizar o meu dia'}).click();await expect(view.getByText('Diário indisponível neste momento.')).toBeVisible();await expect(view.getByRole('article',{name:'Treino disponível'})).toContainText('Sessão A');
  await view.getByRole('button',{name:'Abrir treino'}).click();await expect(page.getByRole('region',{name:'Treino nativo'})).toContainText('Treino diário fictício');
+ if(process.env.NEXT_PUBLIC_AURA_EXERCISE_LIBRARY==='1'){
+  await page.getByText('Biblioteca dos exercícios do plano',{exact:true}).click();
+  const library=page.getByRole('region',{name:'Biblioteca de exercícios',exact:true});
+  await expect(library.getByRole('heading',{name:'Agachamento ao banco',exact:true})).toBeVisible();
+  await expect(library.getByRole('heading',{name:'Agachamento goblet',exact:true})).toHaveCount(0);
+  await library.getByText('Movimento e orientação',{exact:true}).click();
+  await expect(library.getByRole('button',{name:'Escolher Agachamento goblet'})).toHaveCount(0);
+ }
  await nav.getByRole('button',{name:'Hoje',exact:true}).click();await expect(view.getByRole('article',{name:'Treino disponível'})).toContainText('Sessão A');
  allowed=false;await page.getByRole('button',{name:'Verificar sessão',exact:true}).click();await expect(view).toHaveCount(0);await expect(page.getByText('Não foi possível confirmar o acesso.',{exact:false})).toBeVisible();
  allowed=true;await page.getByRole('button',{name:'Verificar sessão',exact:true}).click();await expect(view.getByRole('article',{name:'Treino disponível'})).toContainText('Sessão A');
