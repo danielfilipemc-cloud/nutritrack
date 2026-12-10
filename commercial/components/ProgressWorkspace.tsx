@@ -11,7 +11,7 @@ type Props={scope:TrainingScope|null;userId:string;audience:ProgressAudience;ena
 type List=Awaited<ReturnType<ReturnType<typeof createProgressPort>['list']>>;
 type Preview=Awaited<ReturnType<typeof normalizeProgressPhoto>>;
 export default function ProgressWorkspace(p:Props){return <ScopedProgress key={JSON.stringify([p.scope,p.userId,p.audience])} {...p}/>;}
-function Photo({meta,load,enabled}:{meta:PhotoMeta;load:(m:PhotoMeta,s:AbortSignal)=>Promise<Uint8Array<ArrayBuffer>>;enabled:boolean}){
+function Photo({meta,load,enabled,exportable}:{meta:PhotoMeta;load:(m:PhotoMeta,s:AbortSignal)=>Promise<Uint8Array<ArrayBuffer>>;enabled:boolean;exportable?:boolean}){
  const [url,setUrl]=useState(''),[error,setError]=useState(false);
  useEffect(()=>{
   let objectUrl='';const ctl=new AbortController();setUrl('');setError(false);
@@ -19,7 +19,7 @@ function Photo({meta,load,enabled}:{meta:PhotoMeta;load:(m:PhotoMeta,s:AbortSign
   return()=>{ctl.abort();if(objectUrl)URL.revokeObjectURL(objectUrl);};
  },[meta.id,meta.revision,meta.bytes,load,enabled]);
  if(!enabled)return null;
- return <figure className="aura-progress-photo">{url?<img src={url} alt={'Fotografia de '+photoPoses[meta.pose]+' de '+meta.day}/>:<p>{error?'Fotografia indisponível.':'A consultar fotografia…'}</p>}<figcaption>{meta.day} · {photoPoses[meta.pose]}</figcaption></figure>;
+ return <figure className="aura-progress-photo">{url?<img src={url} alt={'Fotografia de '+photoPoses[meta.pose]+' de '+meta.day}/>:<p>{error?'Fotografia indisponível.':'A consultar fotografia…'}</p>}<figcaption>{meta.day} · {photoPoses[meta.pose]}</figcaption>{url&&exportable&&<a className="outline link" download={'aura-'+meta.day+'-'+meta.pose+'.jpg'} href={url}>Guardar cópia</a>}</figure>;
 }
 function ScopedProgress({scope,userId,audience,enabled,onGuardChange}:Props){
  const port=useMemo(()=>db?createProgressPort(db,scope,userId,audience):null,[scope?.organizationId,scope?.clientId,userId,audience]);
@@ -96,7 +96,7 @@ function ScopedProgress({scope,userId,audience,enabled,onGuardChange}:Props){
  <div className="aura-progress-selectors"><label>Primeira fotografia<select aria-label="Primeira fotografia" value={first} disabled={busy||uncertain} onChange={e=>{setFirst(e.target.value);if(e.target.value===second)setSecond('');setRecipient('');}}><option value="">Escolher</option>{list.items.map(m=><option key={m.id} value={m.id}>{m.day} · {photoPoses[m.pose]} · {m.id.slice(-6)}</option>)}</select></label>
  <label>Segunda fotografia<select aria-label="Segunda fotografia" value={second} disabled={busy||uncertain} onChange={e=>setSecond(e.target.value)}><option value="">Escolher</option>{list.items.filter(m=>m.id!==first).map(m=><option key={m.id} value={m.id}>{m.day} · {photoPoses[m.pose]} · {m.id.slice(-6)}</option>)}</select></label></div>
  {a&&b&&<p>{a.pose!==b.pose?'Posições diferentes; não são comparáveis diretamente.':'A iluminação, distância, roupa e postura podem alterar a aparência. Não é uma medição.'}</p>}
- <div className="aura-progress-compare">{a&&<Photo key={a.id+':'+a.revision} meta={a} load={load} enabled={enabled}/>}{b&&<Photo key={b.id+':'+b.revision} meta={b} load={load} enabled={enabled}/>}</div>
+ <div className="aura-progress-compare">{a&&<Photo key={a.id+':'+a.revision} meta={a} load={load} enabled={enabled} exportable={audience==='privacy'}/>}{b&&<Photo key={b.id+':'+b.revision} meta={b} load={load} enabled={enabled} exportable={audience==='privacy'}/>}</div>
  {a&&audience!=='staff'&&<div><h3>Gerir primeira fotografia</h3><p>{a.shared?'Partilhada com o profissional autorizado.':a.threadId?'Partilha atualmente indisponível; retira-a se já não a pretendes.':'Privada.'}</p>
  {audience==='student'&&<><label>Profissional autorizado<select aria-label="Profissional autorizado" value={recipient} disabled={blocked} onChange={e=>setRecipient(e.target.value)}><option value="">Escolher</option>{list.contacts.map(t=><option key={t.id} value={t.id}>{t.label}</option>)}</select></label><p>Apenas contactos Connect ativos e iniciados por ti. A partilha é individual, não para toda a equipa.</p><button type="button" disabled={blocked||!recipient} onClick={()=>change(a,'share')}>Partilhar fotografia</button></>}
  <div className="aura-quick-actions">{a.threadId&&<button type="button" className="outline" disabled={blocked} onClick={()=>change(a,'withdraw')}>Retirar partilha</button>}<button type="button" className="outline" disabled={blocked} onClick={()=>change(a,'delete')}>Eliminar fotografia</button></div>
