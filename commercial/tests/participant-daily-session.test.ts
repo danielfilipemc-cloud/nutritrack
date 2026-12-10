@@ -655,7 +655,9 @@ test('Analytics aggregates retained cohorts, distinct active clients, consecutiv
   const baseline=async(days:number)=>(await f.db.query<{day:string;n:number}>(`select ((created_at at time zone 'Europe/Lisbon')::date)::text day,count(*)::int n
    from app_private.crm_leads_v1 where organization_id=$1 and not erased and (created_at at time zone 'Europe/Lisbon')::date between $2::date-($3::int-1) and $2::date group by 1 order by 1`,[org,today,days])).rows;
   const counts30=await baseline(30),counts90=await baseline(90);
-  const started=performance.now();
+  const indexSql=await readFile(new URL('../supabase/review/performance-indexes-v1.sql',import.meta.url),'utf8');
+  const crmIndex=indexSql.split('\n').find(line=>line.startsWith('create index aura_perf_crm_retained_created_v1 '));assert.ok(crmIndex);await f.db.exec(crmIndex);
+  await f.db.exec('analyze app_private.crm_leads_v1');
   await login(f,1,0);
   for(const [days,counts] of [[30,counts30],[90,counts90]] as const){
    const times:number[]=[];
@@ -668,7 +670,6 @@ test('Analytics aggregates retained cohorts, distinct active clients, consecutiv
    times.sort((a,b)=>a-b);
    console.log(JSON.stringify({scope:'disposable-analytics-smoke',rows:6000,days,iterations:times.length,medianMs:Math.round(times[2]),maxMs:Math.round(times[4])}));
   }
-  assert.ok(performance.now()>=started);
   // Return to the small baseline for the existing role/tenant assertions.
   await f.db.exec("reset role;delete from app_private.crm_leads_v1 where name='Synthetic prospect' and channel='other';");
   await login(f,1,0);
