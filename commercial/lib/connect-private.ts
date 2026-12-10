@@ -20,9 +20,10 @@ const message=(x:unknown):x is string=>typeof x==='string'&&x.trim()===x&&x.leng
 const recipient=(x:unknown):x is ConnectRecipient=>exact(x,['userId','linkedAt'])&&uuid(x.userId)&&stamp(x.linkedAt);
 export function parseConnectList(raw:unknown,audience:ConnectAudience){
  if(!exact(raw,['items','recipient'])||!Array.isArray(raw.items)||raw.items.length>20||(audience==='student'?raw.recipient!==null:raw.recipient!==null&&!recipient(raw.recipient)))return fail();
- const items:ConnectThread[]=raw.items.map((v,i)=>{
-  if(!exact(v,['id','label','closed','started'])||!uuid(v.id)||!label(v.label)||typeof v.closed!=='boolean'||typeof v.started!=='boolean'||i>0&&v.id<=raw.items[i-1].id)return fail();
-  return v as ConnectThread;
+ let previous='';
+ const items:ConnectThread[]=raw.items.map(v=>{
+  if(!exact(v,['id','label','closed','started'])||!uuid(v.id)||!label(v.label)||typeof v.closed!=='boolean'||typeof v.started!=='boolean'||v.id<=previous)return fail();
+  previous=v.id;return v as ConnectThread;
  });
  return {items,recipient:raw.recipient as ConnectRecipient|null};
 }
