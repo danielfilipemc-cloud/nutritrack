@@ -73,6 +73,10 @@
     {
       "file": "privacy-own-records-v1.sql",
       "blobSha": "cea2b74fad9829bac32953c4a8870fe1fc0654d1"
+    },
+    {
+      "file": "privacy-assisted-cases-v1.sql",
+      "blobSha": "d5eca139185fded149239106c4a7cfdf3a4477a1"
     }
   ],
   "tables": [
@@ -90,6 +94,9 @@
     "app_private.finance_entries_v1",
     "app_private.finance_obligations_v1",
     "app_private.finance_receipts_v1",
+    "app_private.privacy_case_events_v1",
+    "app_private.privacy_case_receipts_v1",
+    "app_private.privacy_cases_v1",
     "app_private.progress_photos_v1",
     "app_private.progress_receipts_v1",
     "app_private.recovery_days_v1",
@@ -135,6 +142,10 @@
     "app_private.finance_action_v1",
     "app_private.finance_net_v1",
     "app_private.finance_read_v1",
+    "app_private.privacy_case_action_v1",
+    "app_private.privacy_case_orgs_v1",
+    "app_private.privacy_case_view_v1",
+    "app_private.privacy_cases_read_v1",
     "app_private.privacy_own_records_v1",
     "app_private.professional_360_v1",
     "app_private.professional_assessment_actor_v1",
@@ -201,6 +212,8 @@
     "public.aura_crm_read_v1",
     "public.aura_finance_action_v1",
     "public.aura_finance_read_v1",
+    "public.aura_privacy_case_action_v1",
+    "public.aura_privacy_cases_read_v1",
     "public.aura_privacy_own_records_v1",
     "public.aura_professional_360_v1",
     "public.aura_professional_assessment_list_v1",
@@ -242,6 +255,8 @@
     "app_private.crm_read_v1",
     "app_private.finance_action_v1",
     "app_private.finance_read_v1",
+    "app_private.privacy_case_action_v1",
+    "app_private.privacy_cases_read_v1",
     "app_private.privacy_own_records_v1",
     "app_private.professional_360_v1",
     "app_private.professional_assessment_list_v1",
@@ -281,6 +296,8 @@
     "public.aura_crm_read_v1",
     "public.aura_finance_action_v1",
     "public.aura_finance_read_v1",
+    "public.aura_privacy_case_action_v1",
+    "public.aura_privacy_cases_read_v1",
     "public.aura_privacy_own_records_v1",
     "public.aura_professional_360_v1",
     "public.aura_professional_assessment_list_v1",
