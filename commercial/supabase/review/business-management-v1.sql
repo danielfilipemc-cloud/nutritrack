@@ -10,15 +10,15 @@ create table app_private.business_agreements_v1(
  id uuid primary key,organization_id uuid not null,client_id uuid not null,service_id uuid not null,
  service_name text not null,price_cents integer not null check(price_cents between 0 and 9999999),
  months integer not null check(months in (1,3,6,12)),starts_on date not null,ends_before date not null,
- cancelled boolean not null default false,revision integer not null check(revision in (1,2)),
+ cancelled boolean not null default false,cancelled_at timestamptz,created_at timestamptz not null default statement_timestamp(),revision integer not null check(revision in (1,2)),
  foreign key(client_id,organization_id) references public.clients(id,organization_id),
  foreign key(organization_id,service_id) references app_private.business_services_v1(organization_id,id),
- check(ends_before>starts_on),check(cancelled=(revision=2))
+ check(ends_before>starts_on),check(cancelled=(revision=2)),check(cancelled=(cancelled_at is not null))
 );
 create index business_agreements_scope_v1 on app_private.business_agreements_v1(organization_id,client_id,starts_on,id);
 create table app_private.business_receipts_v1(
  request_id uuid primary key,organization_id uuid not null references public.organizations(id) on delete cascade,
- actor_id uuid not null references auth.users(id),digest text not null,entity_id uuid not null,revision integer not null
+ actor_id uuid not null references auth.users(id),digest text not null,entity_id uuid not null,revision integer not null,created_at timestamptz not null default statement_timestamp()
 );
 alter table app_private.business_services_v1 enable row level security;
 alter table app_private.business_agreements_v1 enable row level security;
@@ -96,10 +96,10 @@ begin
  select * into v from app_private.business_agreements_v1 where id=eid and organization_id=o;
  if not found then raise exception using errcode='42501',message='Agreement unavailable';end if;
  if b<>'{}'::jsonb or v.cancelled or expected<>v.revision or v.ends_before<=today then raise exception using errcode='PT409',message='Agreement cannot be cancelled';end if;
- update app_private.business_agreements_v1 set cancelled=true,revision=2 where id=eid returning revision into rev;
+ update app_private.business_agreements_v1 set cancelled=true,cancelled_at=statement_timestamp(),revision=2 where id=eid returning revision into rev;
  end if;
  perform app_private.business_manager_v1(o,u,true);
- insert into app_private.business_receipts_v1 values(rid,o,a,fp,eid,rev);
+ insert into app_private.business_receipts_v1(request_id,organization_id,actor_id,digest,entity_id,revision) values(rid,o,a,fp,eid,rev);
  return jsonb_build_object('id',eid,'requestId',rid,'revision',rev,'replayed',false);
 end;$f$;
 create function public.aura_business_read_v1(o uuid,u uuid,search_text text,client uuid,after_client uuid) returns jsonb language sql security invoker set search_path='' as $f$select app_private.business_read_v1(o,u,search_text,client,after_client);$f$;
