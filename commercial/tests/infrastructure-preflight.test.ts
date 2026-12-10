@@ -19,7 +19,7 @@ test('Public artifact scanner differentiates key-shaped secrets from vendor lite
  const secret='sb_secret_'+'a'.repeat(32),adminJwt=jwt('service_role');
  assert.equal(privilegedMaterial('const prefix="sb_secret_"'),false);assert.equal(privilegedMaterial(jwt('anon')),false);
  assert.equal(privilegedMaterial(adminJwt),true);assert.equal(privilegedMaterial(secret),true);
- assert.equal(privilegedMaterial('-----BEGIN PRIVATE KEY-----'),true);
+ assert.equal(privilegedMaterial('-----BEGIN PRIVATE KEY-----'),false);assert.equal(privilegedMaterial('-----BEGIN PRIVATE KEY-----\n'+'a'.repeat(64)+'\n-----END PRIVATE KEY-----'),true);
  assert.deepEqual(inspectPublicAsset(publicKey,pilot),[]);
  assert.ok(inspectPublicAsset('vfplbkfxipfictuwkkoe',pilot).some(x=>x.code==='PROTECTED_PROJECT_REFERENCE'));
  const findings=inspectPublicAsset(secret+' '+adminJwt,{SUPABASE_SECRET_KEY:secret});
