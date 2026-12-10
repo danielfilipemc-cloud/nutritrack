@@ -77,6 +77,10 @@
     {
       "file": "privacy-assisted-cases-v1.sql",
       "blobSha": "8b0d83e1aec202b0de52203dcfaa77c400b30775"
+    },
+    {
+      "file": "privacy-data-lifecycle-v1.sql",
+      "blobSha": "88f262fc065e95d7f1a1d8ec7307942c5f44b688"
     }
   ],
   "tables": [
@@ -146,6 +150,8 @@
     "app_private.privacy_case_orgs_v1",
     "app_private.privacy_case_view_v1",
     "app_private.privacy_cases_read_v1",
+    "app_private.privacy_consent_history_v1",
+    "app_private.privacy_erasure_preview_v1",
     "app_private.privacy_own_records_v1",
     "app_private.professional_360_v1",
     "app_private.professional_assessment_actor_v1",
@@ -214,6 +220,8 @@
     "public.aura_finance_read_v1",
     "public.aura_privacy_case_action_v1",
     "public.aura_privacy_cases_read_v1",
+    "public.aura_privacy_consent_history_v1",
+    "public.aura_privacy_erasure_preview_v1",
     "public.aura_privacy_own_records_v1",
     "public.aura_professional_360_v1",
     "public.aura_professional_assessment_list_v1",
@@ -257,6 +265,8 @@
     "app_private.finance_read_v1",
     "app_private.privacy_case_action_v1",
     "app_private.privacy_cases_read_v1",
+    "app_private.privacy_consent_history_v1",
+    "app_private.privacy_erasure_preview_v1",
     "app_private.privacy_own_records_v1",
     "app_private.professional_360_v1",
     "app_private.professional_assessment_list_v1",
@@ -298,6 +308,8 @@
     "public.aura_finance_read_v1",
     "public.aura_privacy_case_action_v1",
     "public.aura_privacy_cases_read_v1",
+    "public.aura_privacy_consent_history_v1",
+    "public.aura_privacy_erasure_preview_v1",
     "public.aura_privacy_own_records_v1",
     "public.aura_professional_360_v1",
     "public.aura_professional_assessment_list_v1",
