@@ -1,5 +1,5 @@
 import {trainingExercises,trainingExercise,trainingCatalogVersion} from './training-catalog';
-import {exerciseGuide,exerciseAlternatives,searchTrainingExercises} from './training-guidance';
+import {exerciseGuide,exerciseAlternatives} from './training-guidance';
 export const exerciseLibraryVersion='aura-library-2026-12-10-v1' as const;
 export const exerciseRegions={lower:'Membros inferiores',upper:'Membros superiores',trunk:'Tronco',whole:'Corpo inteiro'} as const;
 export const equipmentGroups={support:'Banco, parede ou apoio',elastic:'Elástico',mat:'Tapete',free:'Pesos livres',machine:'Máquina ou polia',none:'Sem material'} as const;
@@ -29,7 +29,7 @@ const metadata:Record<string,Metadata>={
  'lat-pulldown':{regions:['upper'],equipmentGroup:'machine',skill:'loaded',aliases:['lat pulldown','puxada','costas'],visual:null}
 };
 export type ExerciseFilters={query:string;region:Region|'';equipment:EquipmentGroup|'';skill:SkillGroup|''};
-export const defaultExerciseFilters:ExerciseFilters={query:'',region:'',equipmentGroup:'',skill:''};
+export const defaultExerciseFilters:ExerciseFilters={query:'',region:'',equipment:'',skill:''};
 const norm=(s:string)=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
 export function libraryExercise(id:string){
  const e=trainingExercise(id),m=metadata[id];if(!m)throw new RangeError('Ficha de biblioteca indisponível.');
@@ -41,6 +41,6 @@ export function filterExerciseLibrary(filters:ExerciseFilters,allowedIds?:readon
  const tokens=norm(filters.query).split(/\s+/).filter(Boolean);
  return trainingExercises.filter(e=>!allowed||allowed.has(e.id)).map(e=>libraryExercise(e.id)).filter(e=>{
   const hay=norm([e.name,e.equipment,e.pattern,...e.guide.muscles,...e.aliases,...e.regions.map(r=>exerciseRegions[r]),equipmentGroups[e.equipmentGroup],skillGroups[e.skill]].join(' '));
-  return (!filters.region||e.regions.includes(filters.region))&&(!filters.equipment||e.equipmentGroup===filters.equipment)&&(!filters.skill||e.skill===filters.skill)&&tokens.every(t=>hay.includes(t)||searchTrainingExercises(t).some(x=>x.id===e.id));
+  return (!filters.region||e.regions.includes(filters.region))&&(!filters.equipment||e.equipmentGroup===filters.equipment)&&(!filters.skill||e.skill===filters.skill)&&tokens.every(t=>hay.includes(t));
  });
 }
