@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {shoppingPlan,shoppingRows,initialShoppingChoices,shoppingRemaining,parsePantryStock,shoppingText,loadShoppingPlan} from '../lib/shopping-plan';
+import {shoppingPlan,shoppingRows,initialShoppingChoices,shoppingRemaining,parsePantryStock,shoppingText,continenteHandoff,loadShoppingPlan} from '../lib/shopping-plan';
 import type {StudentOverviewPort} from '../lib/authenticated-student-overview';
 import {id} from './foundation-fixture';
 import {personalCommand} from './nutrition-personal-fixture';
@@ -44,4 +44,15 @@ test('Shopping rejects wrong recipient, withdrawn version and late revocation',a
  const port:StudentOverviewPort={identity:async()=>user,links:async()=>linked?[{organization_id:scope.organizationId,client_id:scope.clientId,user_id:user,revoked_at:null}]:[],requirement:async()=>({mode:'recent',satisfied:true,sessionExpiresAt:null,reason:'none',maximumDays:null}),nutrition:async()=>{throw Error('No diary read');},assessment:async()=>{throw Error('No assessment read');}};
  assert.deepEqual(await loadShoppingPlan(port,scope,user,async()=>raw,new AbortController().signal),plan);
  await assert.rejects(loadShoppingPlan(port,scope,user,async()=>{linked=false;return raw;},new AbortController().signal));
+});
+
+test('Continente handoff contains only positive unchecked remaining quantities without account, plan metadata or composition',()=>{
+ const rows=shoppingRows(plan,1,initialShoppingChoices(plan,1)),rice=rows.find(r=>r.label==='Arroz cozido')!,rawRice=rows.find(r=>r.label==='Arroz cru')!;
+ const value=continenteHandoff(rows,{[rice.key]:{stock:'100,5',category:'pantry',checked:false},[rawRice.key]:{stock:'0',category:'pantry',checked:true}});
+ const parsed=JSON.parse(value);
+ assert.deepEqual(parsed.items.find((r:{label:string})=>r.label==='Arroz cozido'),{label:'Arroz cozido',grams:100,needsReview:false});
+ assert.ok(!parsed.items.some((r:{label:string})=>r.label==='Arroz cru'));
+ assert.equal(parsed.items.filter((r:{label:string;needsReview:boolean})=>r.label==='Frango cru'&&r.needsReview).length,2);
+ for(const secret of [user,scope.organizationId,'Internal description','Synthetic source','Private plan','protein','revision'])assert.ok(!value.includes(secret));
+ assert.throws(()=>continenteHandoff(rows,Object.fromEntries(rows.map(r=>[r.key,{stock:'0',category:'unclassified',checked:true}]))));
 });
