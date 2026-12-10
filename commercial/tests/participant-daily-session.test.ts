@@ -749,6 +749,11 @@ test('Integrated release rehearsal: all 19 candidate SQL sources coexist; effect
   await act(student,false,erasureId,10905,0,'create',{kind:'erasure'});
   await login(f,8,0);await assert.rejects(cases(id(8),null,caseId));await assert.rejects(act(id(8),false,caseId,10906,1,'withdraw',{}));
   await login(f,2,0);await assert.rejects(cases(id(2),org));
+  await f.db.exec(`reset role;insert into auth.mfa_factors(user_id,status,factor_type) values('${id(3)}','verified','totp'),('${id(5)}','verified','totp');`);
+  await login(f,3,0);await assert.rejects(cases(id(3),org));await assert.rejects(act(id(3),true,caseId,10906,1,'review',{}));
+  await login(f,5,0);await assert.rejects(cases(id(5),org,caseId));assert.equal(parsePrivacyCases(await cases(id(5),id(20)),id(20),null,null).items.length,0);
+  await assert.rejects(act(id(5),true,caseId,10906,1,'review',{},id(20)));
+
   await login(f,1,0);const queue=parsePrivacyCases(await cases(owner,org,caseId),org,null,caseId);assert.equal(queue.selected?.subjectId,student);assert.equal(queue.items.length,2);
   await assert.rejects(act(owner,true,caseId,10906,1,'respond',{outcome:'provided',reference:'case_123'}));
   await act(owner,true,caseId,10906,1,'review',{});
@@ -776,6 +781,6 @@ test('Integrated release rehearsal: all 19 candidate SQL sources coexist; effect
   await f.db.exec(`reset role;delete from auth.sessions where user_id in ('${owner}','${student}');`);
   await login(f,4,0);for(const [name,args] of studentCalls)await assert.rejects(rpc(name,args),name+' revoked session');await assert.rejects(rpc('aura_privacy_own_records_v1',[student]));await assert.rejects(cases());
   await login(f,1,0);for(const [name,args] of managerCalls)await assert.rejects(rpc(name,args),name+' revoked session');
-  await f.db.exec('reset role;set role anon');for(const [name,args] of [...studentCalls,...managerCalls])await assert.rejects(rpc(name,args),name+' anonymous');await assert.rejects(rpc('aura_privacy_own_records_v1',[student]));
+  await f.db.exec('reset role;set role anon');for(const [name,args] of [...studentCalls,...managerCalls])await assert.rejects(rpc(name,args),name+' anonymous');await assert.rejects(rpc('aura_privacy_own_records_v1',[student]));await assert.rejects(cases());
  }finally{await f.db.close();}
 });
