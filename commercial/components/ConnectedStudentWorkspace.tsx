@@ -19,11 +19,13 @@ import StudentToday from './StudentToday';
 import NutritionWorkspace from './NutritionWorkspace';
 import PersonalMealPlan from './PersonalMealPlan';
 import {useDraftNavigation} from '../lib/use-draft-navigation';
+import StudentModuleNavigation from './StudentModuleNavigation';
+import type {StudentArea} from '../lib/experience-navigation';
 import PersonalEvolution from './PersonalEvolution';
 
 type Context={userId:string;scope:StudentScope;day:string;generation:number};
 type Status='checking'|'choose'|'empty'|'denied'|'ready';
-type Area='today'|'training'|'recovery'|'evolution'|'nutrition'|'plan'|'connect'|'checkin'|'progress'|'shopping';
+type Area=StudentArea;
 const shoppingEnabled=process.env.NEXT_PUBLIC_AURA_SHOPPING==='1'&&process.env.NEXT_PUBLIC_AURA_PERSONAL_PLAN==='1';
 const progressEnabled=process.env.NEXT_PUBLIC_AURA_PROGRESS==='1';
 const checkinEnabled=process.env.NEXT_PUBLIC_AURA_CHECKIN==='1';
@@ -84,7 +86,7 @@ export default function ConnectedStudentWorkspace(){
  return <main className="shell aura-personal-workspace" id="main-content" tabIndex={-1}>
   <header><div><AuraBrand/><p>Área do aluno</p></div><a className="outline link" href="/aluno/acompanhamento">Resumo pessoal</a></header>
   <h1>Acompanhamento integrado</h1>{progressEnabled&&<a className="outline link" href="/aluno/progresso/privacidade">Privacidade das fotografias</a>}
-  <p>Treino, recuperação privada e evolução dos registos. A sessão e as permissões são verificadas no servidor.</p>
+  <p>Consulta o teu plano, regista o dia e acompanha a tua evolução. A sessão e as permissões são verificadas no servidor.</p>
   {scopes.length>1&&<label>Acompanhamento<select value={choice} disabled={status==='checking'} onChange={e=>select(e.target.value)}><option value="">Escolher acompanhamento</option>{scopes.map((s,i)=><option key={studentScopeKey(s)} value={studentScopeKey(s)}>Acompanhamento {i+1}</option>)}</select></label>}
   <button type="button" className="outline" onClick={revalidate}>Verificar sessão</button>
   {warning&&<p role="status">{warning}</p>}
@@ -124,7 +126,7 @@ function ConnectedModules({context,onGuardChange,authorized,revalidation}:{conte
  const nutritionRangeRead=useCallback((days:EvolutionPeriod,signal:AbortSignal)=>{if(!ports)throw Error();return ports.nutritionRange(day,days,signal);},[ports,day]);
  if(!ports)return <p>Serviço indisponível.</p>;
  return <>
-  <nav className="aura-nutrition-tabs" aria-label="Módulos do acompanhamento">{tabs.map(([v,label])=><button type="button" className="outline" key={v} aria-pressed={area===v} onClick={()=>navigate(v)}>{label}</button>)}</nav>
+  <StudentModuleNavigation tabs={tabs} area={area} onNavigate={navigate}/>
   <p role="status">{message}</p>
   {showPlans&&<>{loading?<p>A consultar planos disponibilizados…</p>:plans?<>
    {plans.planIds.length===0?<p>Sem planos disponibilizados ou histórico de treino nesta conta.</p>:<label>Plano de treino<select value={planId??''} onChange={e=>{if(permit()){notify(clean());setPlanId(e.target.value||null);setMessage('');}}}><option value="">Selecionar plano</option>{plans.planIds.map((id,i)=><option value={id} key={id}>Plano {i+1}</option>)}</select></label>}
