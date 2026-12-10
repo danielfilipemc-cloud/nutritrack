@@ -78,10 +78,12 @@ begin
  return jsonb_build_object('id',lid,'requestId',rid,'revision',r.revision,'replayed',true);
  end if;
  if coalesce(l.revision,0)<>expected or l.erased then raise exception using errcode='PT409',message='CRM revision conflict';end if;
+ if expected>=199 and op not in ('lose','erase') or expected>=200 and op<>'erase' then raise exception using errcode='54000',message='CRM revision limit';end if;
  rev:=expected+1;
  if op in ('create','edit') then
  if not b ?& array['name','channel','contact','source'] or b-array['name','channel','contact','source']<>'{}'::jsonb or jsonb_typeof(b->'name') is distinct from 'string' or length(b->>'name') not between 2 and 100 or btrim(b->>'name')<>b->>'name' or (b->>'name') ~ '[[:cntrl:]]' or coalesce(b->>'channel','') not in ('email','phone','in-person','other') or coalesce(b->>'source','') not in ('referral','website','social','walk-in','other') then raise exception using errcode='22023',message='Invalid contact';end if;
  ch:=b->>'channel';val:=b->>'contact';
+ if ch in ('email','phone') and jsonb_typeof(b->'contact') is distinct from 'string' then raise exception using errcode='22023',message='Invalid contact value';end if;
  if (ch='email' and (val is null or length(val)>160 or val !~ '^[^[:space:]@]+@[^[:space:]@]+[.][^[:space:]@]+$')) or (ch='phone' and (val is null or length(val) not between 5 and 32 or val !~ '^[+0-9 ()-]+$' or length(regexp_replace(val,'[^0-9]','','g'))<5)) or (ch not in ('email','phone') and b->'contact'<>'null'::jsonb) then raise exception using errcode='22023',message='Invalid contact value';end if;
  if op='create' then
  if l.id is not null or expected<>0 then raise exception using errcode='PT409',message='Lead exists';end if;
@@ -115,7 +117,7 @@ begin
  d:=(b->>'day')::date;if d<today or d>today+90 then raise exception using errcode='22023',message='Invalid date';end if;end if;
  update app_private.crm_leads_v1 set followup_on=d,revision=rev,updated_at=statement_timestamp() where id=lid;
  elsif op='proposal' and l.stage in ('contacted','proposal') and b ?& array['serviceId','serviceRevision'] and b-array['serviceId','serviceRevision']='{}'::jsonb then
- if coalesce(b->>'serviceRevision','') !~ '^[0-9]{1,6}$' then raise exception using errcode='22023',message='Invalid proposal';end if;
+ if jsonb_typeof(b->'serviceRevision') is distinct from 'number' or coalesce(b->>'serviceRevision','') !~ '^[0-9]{1,6}$' then raise exception using errcode='22023',message='Invalid proposal';end if;
  select * into s from app_private.business_services_v1 where organization_id=o and id=(b->>'serviceId')::uuid and active;
  if not found or s.revision<>(b->>'serviceRevision')::integer then raise exception using errcode='PT409',message='Service changed';end if;
  update app_private.crm_leads_v1 set stage='proposal',service_id=s.id,service_name=s.name,service_revision=s.revision,price_cents=s.price_cents,months=s.months,revision=rev,updated_at=statement_timestamp() where id=lid;
