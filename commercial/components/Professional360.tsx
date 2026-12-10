@@ -3,6 +3,7 @@ import {useCallback,useEffect,useRef,useState,type FormEvent} from 'react';
 import {db} from '../lib/supabase';
 import {nutritionRequest} from '../lib/nutrition-request';
 import {createProfessional360Port,professional360Signals,professional360Summary,type Professional360Page,type Professional360Row} from '../lib/professional-360';
+import CheckinPortfolio from './CheckinPortfolio';
 import DailyPriorities from './DailyPriorities';
 import StudentIdentity from './StudentIdentity';
 const enabledTraining=process.env.NEXT_PUBLIC_AURA_PROFESSIONAL_TRAINING==='1';
@@ -75,6 +76,7 @@ export default function Professional360({org,userId}:{org:string;userId:string})
     <nav className="aura-quick-actions" aria-label="Paginação da carteira"><button type="button" className="outline" disabled={cursors.length===1} onClick={()=>page(false)}>Anterior</button><span>Página {cursors.length}</span><button type="button" className="outline" disabled={!data.nextCursor} onClick={()=>page(true)}>Seguinte</button></nav>
    </>}
   </section>
+  {status==='ready'&&data&&process.env.NEXT_PUBLIC_AURA_CHECKIN==='1'&&<CheckinPortfolio data={data} userId={userId}/>}
   {status==='ready'&&data&&<div className="aura-360-daily"><DailyPriorities key={'agenda:'+revision} org={org} userId={userId} mode="schedule"/><DailyPriorities key={'priorities:'+revision} org={org} userId={userId}/></div>}
  </div>;
 }
