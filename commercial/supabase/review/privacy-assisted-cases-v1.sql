@@ -90,7 +90,7 @@ begin
  return jsonb_build_object('id',cid,'requestId',rid,'revision',r.revision,'replayed',true);
  end if;
  if coalesce(p.revision,0)<>expected or p.status in ('responded','withdrawn') then raise exception using errcode='PT409',message='Privacy case conflict';end if;
- if expected=200 and op not in ('respond','withdraw') then raise exception using errcode='54000',message='Privacy case revision limit';end if;
+ if (expected>=199 and op='block') or (expected=200 and op not in ('respond','withdraw')) then raise exception using errcode='54000',message='Privacy case revision limit';end if;
  rev:=expected+1;
  if op='create' then
  if p.id is not null or expected<>0 or not b ? 'kind' or b-'kind'<>'{}'::jsonb or jsonb_typeof(b->'kind') is distinct from 'string' or coalesce(b->>'kind','') not in ('export','erasure') then raise exception using errcode='22023',message='Invalid new case';end if;
