@@ -119,6 +119,7 @@ begin
  return jsonb_build_object('requestId',rid,'threadId',tid,'seq',m.seq,'replayed',true);
  end if;
  if t.closed_at is not null or (audience='staff' and not exists(select 1 from app_private.connect_messages_v1 x where x.thread_id=tid and x.sender_role='student')) then raise exception using errcode='42501',message='Channel unavailable';end if;
+ perform pg_advisory_xact_lock(hashtextextended('connect-sender:'||a::text,0));
  if (select count(*) from app_private.connect_messages_v1 x where x.sender_id=a and x.sent_at>statement_timestamp()-interval '1 minute')>=20
  or (select count(*) from app_private.connect_messages_v1 x where x.sender_id=a and x.sent_at>statement_timestamp()-interval '24 hours')>=200 then raise exception using errcode='54000',message='Message limit';end if;
  select coalesce(max(x.seq),0)+1 into n from app_private.connect_messages_v1 x where x.thread_id=tid;
