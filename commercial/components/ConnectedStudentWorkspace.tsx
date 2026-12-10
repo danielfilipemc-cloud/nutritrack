@@ -81,7 +81,7 @@ export default function ConnectedStudentWorkspace(){
  }
  return <main className="shell aura-personal-workspace" id="main-content" tabIndex={-1}>
   <header><div><AuraBrand/><p>Área do aluno</p></div><a className="outline link" href="/aluno/acompanhamento">Resumo pessoal</a></header>
-  <h1>Acompanhamento integrado</h1>
+  <h1>Acompanhamento integrado</h1>{progressEnabled&&<a className="outline link" href="/aluno/progresso/privacidade">Privacidade das fotografias</a>}
   <p>Treino, recuperação privada e evolução dos registos. A sessão e as permissões são verificadas no servidor.</p>
   {scopes.length>1&&<label>Acompanhamento<select value={choice} disabled={status==='checking'} onChange={e=>select(e.target.value)}><option value="">Escolher acompanhamento</option>{scopes.map((s,i)=><option key={studentScopeKey(s)} value={studentScopeKey(s)}>Acompanhamento {i+1}</option>)}</select></label>}
   <button type="button" className="outline" onClick={revalidate}>Verificar sessão</button>
@@ -137,6 +137,7 @@ function ConnectedModules({context,onGuardChange,authorized,revalidation}:{conte
   {connectEnabled&&area==='connect'&&<ConnectWorkspace scope={scope} userId={userId} audience="student" enabled={authorized} onGuardChange={notify}/>}
   {area==='training'&&training&&planId&&<TrainingWorkspace identityKey={identityKey} scope={scope} planId={planId} audience="student" today={day} transport={training} onGuardChange={notify}/>}
   {area==='recovery'&&<RecoveryWorkspace identityKey={identityKey} scope={scope} today={day} transport={ports.recovery} training={training&&planId?{planId,read:training.read}:undefined} onGuardChange={notify}/>}
+  {area==='evolution'&&progressEnabled&&<button type="button" className="outline" onClick={()=>navigate('progress')}>Consultar evolução visual</button>}
   {area==='evolution'&&<PersonalEvolution identityKey={identityKey} scope={scope} today={day} planId={planId} trainingRead={training?.read??noTraining} recoveryRead={ports.recovery.readWindow} nutritionRangeRead={nutritionRangeRead} assessmentRead={ports.publishedAssessments}/>}
   {area==='evolution'&&authorized&&process.env.NEXT_PUBLIC_AURA_STUDENT_SHARING==='1'&&<StudentSharedResults key={revalidation} scope={scope} userId={userId} today={day} enabled={authorized}/>}
  </>
