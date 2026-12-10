@@ -68,7 +68,7 @@
     },
     {
       "file": "business-analytics-v1.sql",
-      "blobSha": "ccc1a2c22a9c093a75c52b627cc0113b3239f4dc"
+      "blobSha": "2bf4d265d409d9d19f1582cd8a8461136e255f0c"
     },
     {
       "file": "privacy-own-records-v1.sql",
@@ -85,6 +85,10 @@
     {
       "file": "privacy-retention-proposals-v1.sql",
       "blobSha": "88d2bc7c6b515e4e3df2639b5ec9f8368d54872d"
+    },
+    {
+      "file": "performance-indexes-v1.sql",
+      "blobSha": "01609ed0630288ef28633e93db24b28dd3170d0a"
     }
   ],
   "tables": [
