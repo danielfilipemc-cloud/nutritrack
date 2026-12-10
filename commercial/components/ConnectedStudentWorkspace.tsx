@@ -92,7 +92,7 @@ function ConnectedModules({context,onGuardChange,authorized,revalidation}:{conte
  const ports=useMemo(()=>db?createStudentModuleTransports(db,scope,userId):null,[scope,userId]);
  const [area,setArea]=useState<Area>(todayEnabled?'today':'training'),[plans,setPlans]=useState<ReturnType<typeof parseStudentTrainingPlans>|null>(null),[planId,setPlanId]=useState<string|null>(null),[loading,setLoading]=useState(true),[attempt,setAttempt]=useState(0),[message,setMessage]=useState('');
  const guard=useRef<ConnectedGuard>(clean());
- useDraftNavigation(()=>guard.current,()=>setMessage('Resolve primeiro a gravação pendente.'));
+ useDraftNavigation(()=>area==='nutrition'||area==='plan'?guard.current:clean(),()=>setMessage('Resolve primeiro a gravação pendente.'));
  const notify=useCallback((g:ConnectedGuard)=>{guard.current=g;onGuardChange(g);},[onGuardChange]);
  useEffect(()=>{
   const controller=new AbortController();setLoading(true);setPlans(null);
@@ -123,7 +123,7 @@ function ConnectedModules({context,onGuardChange,authorized,revalidation}:{conte
    {plans.hasMore&&<p>Primeiros 25 planos; poderão existir outros.</p>}
   </>:<p>Planos indisponíveis.</p>}
   <button type="button" className="outline" disabled={loading} onClick={()=>{if(permit()){notify(clean());setPlanId(null);setAttempt(n=>n+1);}}}>Atualizar lista de planos</button></>}
-  {todayEnabled&&area==='today'&&authorized&&!loading&&<StudentToday key={revalidation} scope={scope} userId={userId} day={day} planId={planId} training={training} recovery={ports.recovery} planEnabled={planEnabled} onTraining={()=>navigate('training')} onRecovery={()=>navigate('recovery')} onNutrition={()=>navigate('nutrition')} onPlan={()=>navigate('plan')}/>}
+  {todayEnabled&&area==='today'&&authorized&&!loading&&<StudentToday key={revalidation+':'+(planId??'none')} scope={scope} userId={userId} day={day} planId={planId} training={training} recovery={ports.recovery} planEnabled={planEnabled} onTraining={()=>navigate('training')} onRecovery={()=>navigate('recovery')} onNutrition={()=>navigate('nutrition')} onPlan={()=>navigate('plan')}/>}
   {todayEnabled&&area==='nutrition'&&<NutritionWorkspace key={identityKey} access="student" org={scope.organizationId} clientId={scope.clientId} userId={userId} onDirtyChange={(dirty,pending=false)=>notify({dirty,pending})}/>}
   {planEnabled&&area==='plan'&&<PersonalMealPlan key={identityKey} org={scope.organizationId} clientId={scope.clientId} userId={userId} active={authorized} onDirtyChange={(dirty,pending=false)=>notify({dirty,pending})}/>}
   {area==='training'&&training&&planId&&<TrainingWorkspace identityKey={identityKey} scope={scope} planId={planId} audience="student" today={day} transport={training} onGuardChange={notify}/>}
