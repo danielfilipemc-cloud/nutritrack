@@ -52,7 +52,7 @@
     },
     {
       "file": "progress-private-photos-v1.sql",
-      "blobSha": "84eefeb607fb85c64416e5a1fdbbfc5ba15292c4"
+      "blobSha": "bd31cf855354ad68b362c242003886ed3e53da67"
     },
     {
       "file": "business-management-v1.sql",
@@ -146,6 +146,7 @@
     "app_private.progress_list_v1",
     "app_private.progress_read_v1",
     "app_private.progress_share_current_v1",
+    "app_private.progress_staff_revoke_v1",
     "app_private.progress_view_v1",
     "app_private.recovery_body_valid_v1",
     "app_private.recovery_own_allowed_v1",
