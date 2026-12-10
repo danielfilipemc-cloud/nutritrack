@@ -4,7 +4,9 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
+    "prebuild": "tsx scripts/infrastructure-check.ts --prebuild",
     "build": "next build",
+    "postbuild": "tsx scripts/infrastructure-check.ts --postbuild",
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test tests/*.test.ts",
