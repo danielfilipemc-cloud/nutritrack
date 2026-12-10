@@ -34,7 +34,12 @@ export function checkPublicEnvironment(env:Record<string,string|undefined>):Find
  if(!!url!==!!key)add('INCOMPLETE_PUBLIC_CONFIG','supabase');
  if(url&&!allowedOrigin(url))add('INVALID_SUPABASE_ORIGIN','supabase');
  if(key&&!/^sb_publishable_[A-Za-z0-9_-]{8,256}$/.test(key)&&jwtRole(key)!=='anon')add('NOT_PUBLISHABLE_KEY','supabase');
+ const captcha=env.NEXT_PUBLIC_AURA_TURNSTILE,sitekey=env.NEXT_PUBLIC_AURA_TURNSTILE_SITE_KEY;
+ if(captcha&&captcha!=='0'&&captcha!=='1')add('INVALID_CAPTCHA_FLAG','auth');
+ if(captcha==='1'&&(!url||!key||!sitekey||!/^[A-Za-z0-9_-]{10,100}$/.test(sitekey)))add('CAPTCHA_CONFIG_MISSING','auth');
  const profile=env.AURA_RELEASE_PROFILE;
+ // A dedicated pilot entry exists but the legacy homepage is still unmodified.
+ if(profile==='pilot'&&captcha==='1')add('CAPTCHA_PILOT_NOT_APPROVED','auth');
  if(profile&&profile!=='local'&&profile!=='pilot')add('UNKNOWN_RELEASE_PROFILE','release');
  if(profile==='pilot'){
   if(url!==stagingOrigin)add('PILOT_TARGET_MISMATCH','release');
