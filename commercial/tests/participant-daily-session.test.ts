@@ -437,15 +437,33 @@ test('Progress private photo, exact shared contact, revision, withdrawn access a
   assert.equal((await action('student',10203,'share',1,{threadId:tid})).revision,2);
   await login(f,2,0);assert.equal(parseProgressList(await list('staff',staff),'staff').items[0].threadId,null);assert.equal((await read('staff',staff)).jpeg,jpeg);
   await assert.rejects(action('staff',10206,'delete',2,{},staff));
+  // Explicit capability loss must permanently remove only the affected photo share.
+  await f.db.exec(`reset role;update public.staff_capabilities set can_write=false where organization_id='${org}' and user_id='${id(2)}' and module='followup';`);
+  await login(f,2,0);await assert.rejects(read('staff',staff));
+  await f.db.exec(`reset role;update public.staff_capabilities set can_write=true where organization_id='${org}' and user_id='${id(2)}' and module='followup';`);
+  await login(f,2,0);assert.deepEqual((await list('staff',staff)).items,[]);await assert.rejects(read('staff',staff));
+  await login(f,4,0);let item=parseProgressList(await list(),'student').items[0];assert.equal(item.revision,3);assert.equal(item.shared,false);assert.equal(item.threadId,null);assert.equal((await read()).jpeg,jpeg);
+  // A stale share receipt acknowledges the old operation, but cannot restore access.
+  assert.equal((await action('student',10203,'share',1,{threadId:tid})).replayed,true);assert.equal((await list()).items[0].shared,false);
+  await assert.rejects(action('student',10211,'share',2,{threadId:tid}));
+  assert.equal((await action('student',10211,'share',3,{threadId:tid})).revision,4);
+  // Revoking unrelated staff assignment must not affect the current recipient.
+  await f.db.exec(`reset role;delete from public.client_assignments where organization_id='${org}' and client_id='${client}' and user_id='${id(7)}';`);
+  await login(f,4,0);assert.equal((await list()).items[0].revision,4);assert.equal((await list()).items[0].shared,true);
+  await f.db.exec(`reset role;delete from public.client_assignments where organization_id='${org}' and client_id='${client}' and user_id='${id(2)}';insert into public.client_assignments values('${org}','${client}','${id(2)}'),('${org}','${client}','${id(7)}') on conflict do nothing;`);
+  await login(f,2,0);await assert.rejects(read('staff',staff));
+  await login(f,4,0);item=parseProgressList(await list(),'student').items[0];assert.equal(item.revision,5);assert.equal(item.threadId,null);assert.equal(item.shared,false);
+  assert.equal((await action('student',10212,'share',5,{threadId:tid})).revision,6);
+
   await login(f,7,0);assert.deepEqual((await list('staff',[org,client,id(7)])).items,[]);await assert.rejects(read('staff',[org,client,id(7)]));
   await login(f,8,0);await assert.rejects(read('privacy',[null,null,id(8)]));await assert.rejects(read('student',student));
-  await login(f,4,0);assert.equal((await action('student',10207,'withdraw',2,{})).revision,3);await assert.rejects(action('student',10208,'share',2,{threadId:tid}));
+  await login(f,4,0);assert.equal((await action('student',10207,'withdraw',6,{})).revision,7);await assert.rejects(action('student',10208,'share',6,{threadId:tid}));
   await login(f,2,0);await assert.rejects(read('staff',staff));
-  await login(f,4,0);await action('student',10208,'share',3,{threadId:tid});
+  await login(f,4,0);await action('student',10208,'share',7,{threadId:tid});
   await f.db.exec(`reset role;update public.client_users set revoked_at=now() where user_id='${id(4)}';`);
   await login(f,2,0);await assert.rejects(read('staff',staff));
   await login(f,4,0);await assert.rejects(list());assert.equal((await list('privacy',privacy)).items[0].shared,false);assert.equal((await read('privacy',privacy)).jpeg,jpeg);
-  assert.equal((await action('privacy',10209,'delete',4,{},privacy)).deleted,true);assert.equal((await action('privacy',10209,'delete',4,{},privacy)).replayed,true);
+  assert.equal((await action('privacy',10209,'delete',8,{},privacy)).deleted,true);assert.equal((await action('privacy',10209,'delete',8,{},privacy)).replayed,true);
   assert.deepEqual((await list('privacy',privacy)).items,[]);await assert.rejects(read('privacy',privacy));
   await assert.rejects(f.db.query('select * from app_private.progress_photos_v1'));
   await f.db.exec(`reset role;update public.client_users set revoked_at=null,linked_at=linked_at+interval '1 second' where user_id='${id(4)}';`);
@@ -637,7 +655,7 @@ test('Integrated release rehearsal: all 17 candidate SQL sources coexist; effect
  const {createHash}=await import('node:crypto');
  const inventory=JSON.parse(await readFile(new URL('../docs/review/aura-release-inventory.json',import.meta.url),'utf8')) as {version:number;scope:string;sources:{file:string;blobSha:string}[];tables:string[];functions:string[];authenticatedFunctions:string[]};
  assert.equal(inventory.version,1);assert.equal(inventory.scope,'disposable-review-only');
- assert.equal(inventory.sources.length,17);assert.equal(inventory.tables.length,25);assert.equal(inventory.functions.length,119);assert.equal(inventory.authenticatedFunctions.length,76);
+ assert.equal(inventory.sources.length,17);assert.equal(inventory.tables.length,25);assert.equal(inventory.functions.length,120);assert.equal(inventory.authenticatedFunctions.length,76);
  const f=await fixture(),org=id(10),client=id(100),owner=id(1),student=id(4),today=businessToday();
  const rpc=async(name:string,args:unknown[])=>(await f.db.query<{x:unknown}>('select '+name+'('+args.map((_,i)=>'$'+(i+1)).join(',')+') x',args)).rows[0].x;
  try{
