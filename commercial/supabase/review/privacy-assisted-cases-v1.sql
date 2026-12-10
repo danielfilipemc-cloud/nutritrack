@@ -93,15 +93,15 @@ begin
  if expected=200 and op not in ('respond','withdraw') then raise exception using errcode='54000',message='Privacy case revision limit';end if;
  rev:=expected+1;
  if op='create' then
- if p.id is not null or expected<>0 or not b ? 'kind' or b-'kind'<>'{}'::jsonb or coalesce(b->>'kind','') not in ('export','erasure') then raise exception using errcode='22023',message='Invalid new case';end if;
+ if p.id is not null or expected<>0 or not b ? 'kind' or b-'kind'<>'{}'::jsonb or jsonb_typeof(b->'kind') is distinct from 'string' or coalesce(b->>'kind','') not in ('export','erasure') then raise exception using errcode='22023',message='Invalid new case';end if;
  if exists(select 1 from app_private.privacy_cases_v1 x where x.organization_id=o and x.subject_id=a and x.kind=b->>'kind' and x.status in ('requested','in_review','blocked')) then raise exception using errcode='PT409',message='Open case exists';end if;
  if (select count(*) from app_private.privacy_cases_v1 x where x.organization_id=o and x.subject_id=a and x.created_at>statement_timestamp()-interval '24 hours')>=5 then raise exception using errcode='54000',message='Assisted case limit';end if;
  insert into app_private.privacy_cases_v1(id,organization_id,subject_id,kind,status,revision) values(cid,o,a,b->>'kind','requested',rev);
  else
  if p.id is null then raise exception using errcode='42501',message='Privacy case denied';end if;
  if op='review' and b='{}'::jsonb and p.status in ('requested','blocked') then next_status:='in_review';
- elsif op='block' and p.status='in_review' and b ? 'reason' and b-'reason'='{}'::jsonb and b->>'reason' in ('identity','scope','retention','technical','other') then next_status:='blocked';
- elsif op='respond' and p.status='in_review' and b ?& array['outcome','reference'] and b-array['outcome','reference']='{}'::jsonb and b->>'outcome' in ('provided','partial','declined') and coalesce(b->>'reference','') ~ '^[A-Za-z0-9][A-Za-z0-9_-]{4,79}$' then next_status:='responded';
+ elsif op='block' and p.status='in_review' and b ? 'reason' and b-'reason'='{}'::jsonb and jsonb_typeof(b->'reason')='string' and b->>'reason' in ('identity','scope','retention','technical','other') then next_status:='blocked';
+ elsif op='respond' and p.status='in_review' and b ?& array['outcome','reference'] and b-array['outcome','reference']='{}'::jsonb and jsonb_typeof(b->'outcome')='string' and jsonb_typeof(b->'reference')='string' and b->>'outcome' in ('provided','partial','declined') and coalesce(b->>'reference','') ~ '^[A-Za-z0-9][A-Za-z0-9_-]{4,79}$' then next_status:='responded';
  elsif op='withdraw' and b='{}'::jsonb then next_status:='withdrawn';
  else raise exception using errcode='22023',message='Invalid privacy case transition';end if;
  update app_private.privacy_cases_v1 set status=next_status,revision=rev,updated_at=statement_timestamp(),
