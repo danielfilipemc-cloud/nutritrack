@@ -15,6 +15,7 @@ export default function RecoveryRequest(){
   pending.current=true;setBusy(true);setMessage('');
   try{
    const r=await db.auth.resetPasswordForEmail(email.trim(),{redirectTo:window.location.origin+'/',...(t.token?{captchaToken:t.token}:{})});
+   if(r.error?.code==='captcha_failed')throw new Error('Challenge rejected');
    if(r.error&&(!r.error.status||r.error.status>=500))throw new Error('Unavailable');
    if(alive.current){setMessage(recoveryRequestMessage);setCooldown(true);}
   }catch{if(alive.current)setMessage('Não foi possível concluir o pedido. Tenta novamente.');}
