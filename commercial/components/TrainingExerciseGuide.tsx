@@ -1,8 +1,10 @@
 'use client';
+import ExerciseSchematic from './ExerciseSchematic';
 import {exerciseGuide,exerciseAlternatives} from '../lib/training-guidance';
 export default function TrainingExerciseGuide({exerciseId,onAlternative}:{exerciseId:string;onAlternative?:(id:string)=>void}){
  const g=exerciseGuide(exerciseId),alternatives=exerciseAlternatives(exerciseId);
  return <details><summary>Movimento e orientação</summary>
+ {process.env.NEXT_PUBLIC_AURA_EXERCISE_LIBRARY==='1'&&<ExerciseSchematic exerciseId={exerciseId}/>}
  <p>{g.setup}</p><p>{g.cue}</p>
  <dl><dt>Ações articulares</dt><dd>{g.actions}</dd><dt>Músculos envolvidos (exemplos)</dt><dd>{g.muscles.join(', ')}</dd><dt>O que pode alterar a execução</dt><dd>{g.variables}</dd></dl>
  <p>Orientação geral; respeita o plano individual. Se surgir dor nova ou aguda, interrompe e procura orientação adequada.</p>
