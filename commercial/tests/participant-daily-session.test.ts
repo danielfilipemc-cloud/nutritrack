@@ -651,11 +651,11 @@ test('Analytics aggregates retained cohorts, distinct active clients, consecutiv
  }finally{await f.db.close();}
 });
 
-test('Integrated release rehearsal: all 17 candidate SQL sources coexist; effective ACL and live-session boundaries',async()=>{
+test('Integrated release rehearsal: all 18 candidate SQL sources coexist; effective ACL and live-session boundaries',async()=>{
  const {createHash}=await import('node:crypto');
  const inventory=JSON.parse(await readFile(new URL('../docs/review/aura-release-inventory.json',import.meta.url),'utf8')) as {version:number;scope:string;sources:{file:string;blobSha:string}[];tables:string[];functions:string[];authenticatedFunctions:string[]};
  assert.equal(inventory.version,1);assert.equal(inventory.scope,'disposable-review-only');
- assert.equal(inventory.sources.length,17);assert.equal(inventory.tables.length,25);assert.equal(inventory.functions.length,120);assert.equal(inventory.authenticatedFunctions.length,76);
+ assert.equal(inventory.sources.length,18);assert.equal(inventory.tables.length,25);assert.equal(inventory.functions.length,122);assert.equal(inventory.authenticatedFunctions.length,78);
  const f=await fixture(),org=id(10),client=id(100),owner=id(1),student=id(4),today=businessToday();
  const rpc=async(name:string,args:unknown[])=>(await f.db.query<{x:unknown}>('select '+name+'('+args.map((_,i)=>'$'+(i+1)).join(',')+') x',args)).rows[0].x;
  try{
@@ -700,12 +700,33 @@ test('Integrated release rehearsal: all 17 candidate SQL sources coexist; effect
    ['aura_analytics_business_v1',[org,owner,30]]
   ];
   await login(f,4,0);for(const [name,args] of studentCalls)await rpc(name,args);
+  const {parseOwnRecords}=await import('../lib/privacy-own-records');
+  const recoveryBody={contractVersion:1,scaleVersion:'aura-recovery-2026-12-09-v1',scope:{organizationId:org,clientId:client},day:today,sleepMinutes:420,napMinutes:null,sleepQuality:null,fatigue:null,soreness:null,recovery:null};
+  await rpc('aura_student_recovery_write_v1',[org,client,student,today,0,id(10800),JSON.stringify(recoveryBody)]);
+  await f.db.exec(`reset role;insert into public.client_assignments values('${org}','${client}','${id(2)}') on conflict do nothing;insert into public.staff_capabilities values('${org}','${id(2)}','followup',true) on conflict(organization_id,user_id,module) do update set can_write=true;insert into auth.mfa_factors(user_id,status,factor_type) values('${id(2)}','verified','totp');`);
+  await login(f,2,0);
+  const contact=await rpc('aura_connect_list_v1',[org,client,id(2),'staff']) as {recipient:{userId:string;linkedAt:string}};
+  const tid=id(10801);
+  await rpc('aura_connect_open_v1',[org,client,id(2),tid,contact.recipient.userId,contact.recipient.linkedAt,'Synthetic coach']);
+  await login(f,4,0);await rpc('aura_connect_send_v1',[org,client,student,'student',tid,id(10802),'general','Own synthetic message']);
+  await login(f,2,0);await rpc('aura_connect_send_v1',[org,client,id(2),'staff',tid,id(10803),'general','Third party synthetic reply']);
+  await login(f,8,0);await rpc('aura_student_recovery_write_v1',[org,id(101),id(8),today,0,id(10804),JSON.stringify({...recoveryBody,scope:{organizationId:org,clientId:id(101)},sleepMinutes:999})]);
+  await assert.rejects(rpc('aura_privacy_own_records_v1',[student]));
+  await login(f,4,0);
+  const own=()=>rpc('aura_privacy_own_records_v1',[student]).then(x=>parseOwnRecords(x,student));
+  const result=await own();assert.deepEqual(result.counts,{recovery:1,training:0,messages:1,checkins:0});assert.deepEqual(result.data.recovery[0].body,recoveryBody);assert.equal(result.data.messages[0].body,'Own synthetic message');assert.ok(!JSON.stringify(result).includes('Third party synthetic reply'));assert.ok(!JSON.stringify(result).includes(id(8)));assert.equal(result.completeAccountExport,false);
+  await f.db.exec(`reset role;update public.client_users set revoked_at=now() where organization_id='${org}' and client_id='${client}' and user_id='${student}';`);
+  await login(f,4,0);assert.deepEqual((await own()).counts,result.counts);await assert.rejects(rpc('aura_student_recovery_day_v1',[org,client,student,today]));
+  await login(f,4,86400);await assert.rejects(own());
+  await f.db.exec(`reset role;update public.client_users set revoked_at=null,linked_at=linked_at+interval '1 second' where organization_id='${org}' and client_id='${client}';`);
+  await login(f,4,0);
+
   for(const [name,args] of managerCalls)await assert.rejects(rpc(name,args),name);
   await login(f,1,0);for(const [name,args] of managerCalls)await rpc(name,args);
   for(const [name,args] of studentCalls)await assert.rejects(rpc(name,args),name);
   await f.db.exec(`reset role;delete from auth.sessions where user_id in ('${owner}','${student}');`);
-  await login(f,4,0);for(const [name,args] of studentCalls)await assert.rejects(rpc(name,args),name+' revoked session');
+  await login(f,4,0);for(const [name,args] of studentCalls)await assert.rejects(rpc(name,args),name+' revoked session');await assert.rejects(rpc('aura_privacy_own_records_v1',[student]));
   await login(f,1,0);for(const [name,args] of managerCalls)await assert.rejects(rpc(name,args),name+' revoked session');
-  await f.db.exec('reset role;set role anon');for(const [name,args] of [...studentCalls,...managerCalls])await assert.rejects(rpc(name,args),name+' anonymous');
+  await f.db.exec('reset role;set role anon');for(const [name,args] of [...studentCalls,...managerCalls])await assert.rejects(rpc(name,args),name+' anonymous');await assert.rejects(rpc('aura_privacy_own_records_v1',[student]));
  }finally{await f.db.close();}
 });
