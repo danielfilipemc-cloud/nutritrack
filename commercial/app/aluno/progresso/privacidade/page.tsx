@@ -11,7 +11,7 @@ export default function PhotoPrivacyRoute(){
   if(!db){setLoading(false);return;}
   const client=db,ctl=new AbortController();setUser('');setLoading(true);
   void nutritionRequest(ctl.signal,()=>client.auth.getUser()).then(r=>{if(!ctl.signal.aborted&&!r.error)setUser(r.data.user?.id??'');}).catch(()=>{}).finally(()=>{if(!ctl.signal.aborted)setLoading(false);});
-  const sub=client.auth.onAuthStateChange((event,session)=>{if(event==='SIGNED_OUT'){ctl.abort();setUser('');setLoading(false);}else if(event==='SIGNED_IN'||event==='USER_UPDATED'){ctl.abort();setUser('');setAttempt(n=>n+1);}});
+  const sub=client.auth.onAuthStateChange((event)=>{if(event==='SIGNED_OUT'){ctl.abort();setUser('');setLoading(false);}else if(event==='SIGNED_IN'||event==='USER_UPDATED'){ctl.abort();setUser('');setAttempt(n=>n+1);}});
   return()=>{ctl.abort();sub.data.subscription.unsubscribe();};
  },[attempt]);
  if(process.env.NEXT_PUBLIC_AURA_PROGRESS!=='1')return <main className="shell"><h1>Fotografias indisponíveis</h1><a href="/aluno">Voltar</a></main>;

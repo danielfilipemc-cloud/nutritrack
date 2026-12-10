@@ -16,7 +16,7 @@ const {build}=tsxRequire('esbuild') as {build:(options:Record<string,unknown>)=>
 const root=new URL('../../',import.meta.url),scope={organizationId:id(10),clientId:id(100)},planId=id(700),today='2026-12-09',port=3198;
 async function main(){
  if(process.env.AURA_TRAINING_REHEARSAL!=='1'||process.env.AURA_E2E_LIVE==='1'||process.env.AURA_E2E_AUTH==='1')throw Error('Local synthetic fixture only');
- const js=(await build({entryPoints:[fileURLToPath(new URL('./browser.tsx',import.meta.url))],bundle:true,write:false,platform:'browser',format:'iife',jsx:'automatic',define:{'process.env.NODE_ENV':'"production"'}})).outputFiles[0].text;
+ const js=(await build({entryPoints:[fileURLToPath(new URL('./browser.tsx',import.meta.url))],bundle:true,write:false,platform:'browser',format:'iife',jsx:'automatic',define:{'process.env.NODE_ENV':'"production"','process.env.NEXT_PUBLIC_AURA_EXERCISE_LIBRARY':'"0"'}})).outputFiles[0].text;
  const css=(await readFile(new URL('app/style.css',root),'utf8'))+'\n'+await readFile(new URL('app/training.css',root),'utf8');
  const db=(await foundationFixture()).db;
  await db.exec(await readFile(new URL('supabase/review/training-native-v1.sql',root),'utf8'));
