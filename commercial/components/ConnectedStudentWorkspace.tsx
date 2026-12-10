@@ -39,6 +39,7 @@ export default function ConnectedStudentWorkspace(){
  const notify=useCallback((g:ConnectedGuard)=>{guard.current=g;},[]);
  const clear=useCallback(()=>{
   if(guard.current.pending)setWarning('Uma operação anterior poderá ter sido gravada. Consulta o histórico antes de a repetir.');
+  else if(guard.current.dirty)setWarning('As alterações locais não guardadas foram descartadas porque o contexto foi encerrado.');
   guard.current=clean();current.current=null;setContext(null);
  },[]);
  const revalidate=useCallback(()=>{
@@ -74,7 +75,12 @@ export default function ConnectedStudentWorkspace(){
     const next={userId:found.userId,scope:chosen,day:businessToday(),generation:++generation.current};current.current=next;setContext(next);
    }
    setStatus('ready');
-  }catch{if(!signal.aborted)setStatus('denied');}})();
+  }catch{if(!signal.aborted){
+    // Do not retain a clean or merely dirty sensitive editor in a denied DOM.
+    // An uncertain write is the sole exception until access is restored or the
+    // user explicitly abandons the context; loss of identity/link clears both.
+    if(!guard.current.pending)clear();setStatus('denied');
+   }}})();
   return()=>controller.abort();
  },[attempt,clear]);
  function select(next:string){
