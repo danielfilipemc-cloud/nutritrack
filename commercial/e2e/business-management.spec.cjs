@@ -44,7 +44,7 @@ test('Business owner creates service, preserves agreement price and prepares a r
  await members.getByRole('button',{name:'Preparar renovação'}).click();await expect(members.getByLabel('Início',{exact:true})).toHaveValue(end(today,1));
  await expect(members.getByText('As condições ficam preservadas nesta adesão.',{exact:false})).toContainText('69,90');
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2)).toBe(true);
- f.deny();await page.getByRole('button',{name:'Atualizar gestão comercial'}).click();await expect(page.getByRole('alert')).toContainText('Gestão comercial indisponível');await expect(svc).toHaveCount(0);
+ f.deny();await page.getByRole('button',{name:'Atualizar gestão comercial'}).click();await expect(page.getByRole('alert').filter({hasText:'Gestão comercial indisponível'})).toBeVisible();await expect(svc).toHaveCount(0);
 });
 test('Business administrator has no write controls and establishment switch clears prior commercial data',async({page})=>{
  test.skip(!enabled,'Explicit business fixture build only');const f=await mock(page,'admin');f.seed();await page.goto('/negocio?org='+A);
