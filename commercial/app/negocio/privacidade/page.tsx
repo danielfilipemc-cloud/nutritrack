@@ -7,6 +7,7 @@ import CommercialNavigation from '../../../components/CommercialNavigation';
 import TenantBrand from '../../../components/TenantBrand';
 import PrivacyCasesWorkspace from '../../../components/PrivacyCasesWorkspace';
 import '../business.css';
+import './lifecycle.css';
 export default function PrivacyRequestsRoute(){
  const {user,org,orgs,setOrg,status,refreshOrganizations}=useProfessional();
  const [guard,setGuard]=useState(false),member=orgs.find(o=>o.id===org);
