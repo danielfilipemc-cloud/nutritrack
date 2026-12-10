@@ -10,7 +10,7 @@ function jwtRole(key:string):string|null{
  try{const x=JSON.parse(Buffer.from(key.split('.')[1],'base64url').toString('utf8'));return typeof x?.role==='string'?x.role:null;}catch{return null;}
 }
 export function privilegedMaterial(value:string):boolean{
- if(/\bsb_secret_[A-Za-z0-9_-]{20,}\b/.test(value)||/-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/.test(value))return true;
+ if(/\bsb_secret_[A-Za-z0-9_-]{20,}\b/.test(value)||/-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----[\s\\n]+[A-Za-z0-9+/=\s\\n]{40,}-----END (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/.test(value))return true;
  for(const m of value.matchAll(jwtPattern))if(jwtRole(m[0])==='service_role'||jwtRole(m[0])==='supabase_admin')return true;
  return false;
 }
