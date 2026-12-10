@@ -2,7 +2,7 @@ const {test,expect}=require('@playwright/test');
 const {fixture,A,C,U,today}=require('./fixtures.cjs');
 const enabled=process.env.NEXT_PUBLIC_AURA_PROGRESS==='1',path='/aluno/acompanhamento/conectado';
 const tid='00000000-0000-0000-0000-000000000710';
-const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR1sAAAAASUVORK5CYII=','base64');
+const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAALUlEQVR4nGOsmLaFgZaAiaamj1owasGoBaMWjFowasGoBaMWjFowasGoBVQEAN3qAgJHQ7aVAAAAAElFTkSuQmCC','base64');
 const reply=(r,data,status=200)=>r.fulfill({status,contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify(data)});
 test('Progress privacy route is disabled by default',async({page})=>{
  test.skip(enabled,'Default-off build only');await page.goto('/aluno/progresso/privacidade');await expect(page.getByRole('heading',{name:'Fotografias indisponíveis'})).toBeVisible();
