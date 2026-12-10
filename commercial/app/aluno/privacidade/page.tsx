@@ -4,6 +4,7 @@ import {db} from '../../../lib/supabase';
 import {nutritionRequest} from '../../../lib/nutrition-request';
 import {readOwnRecords,sections} from '../../../lib/privacy-own-records';
 import {ConsentHistoryPanel} from '../../../components/DataLifecyclePanels';
+import '../../negocio/privacidade/lifecycle.css';
 import AuraBrand from '../../../components/AuraBrand';
 export default function OwnPrivacyPage(){
  const [user,setUser]=useState(''),[loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[attempt,setAttempt]=useState(0);
