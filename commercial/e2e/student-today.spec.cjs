@@ -35,7 +35,7 @@ test('Today opens by default with separated plan/diary, scoped session checks an
   await expect(library.getByRole('button',{name:'Escolher Agachamento goblet'})).toHaveCount(0);
  }
  await nav.getByRole('button',{name:'Hoje',exact:true}).click();await expect(view.getByRole('article',{name:'Treino disponível'})).toContainText('Sessão A');
- allowed=false;await page.getByRole('button',{name:'Verificar sessão',exact:true}).click();await expect(view).toHaveCount(0);await expect(page.getByText('Não foi possível confirmar o acesso.',{exact:false})).toBeVisible();
+ allowed=false;await page.getByRole('button',{name:'Verificar sessão',exact:true}).click();await expect(view).toHaveCount(0);await expect(page.getByText('Não foi possível confirmar o acesso.',{exact:false})).toBeVisible();await expect(page.locator('.aura-connected-hidden')).toHaveCount(0);
  allowed=true;await page.getByRole('button',{name:'Verificar sessão',exact:true}).click();await expect(view.getByRole('article',{name:'Treino disponível'})).toContainText('Sessão A');
  linked=false;await page.getByRole('button',{name:'Verificar sessão',exact:true}).click();await expect(view).toHaveCount(0);
 });

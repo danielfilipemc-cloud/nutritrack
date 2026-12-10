@@ -437,15 +437,33 @@ test('Progress private photo, exact shared contact, revision, withdrawn access a
   assert.equal((await action('student',10203,'share',1,{threadId:tid})).revision,2);
   await login(f,2,0);assert.equal(parseProgressList(await list('staff',staff),'staff').items[0].threadId,null);assert.equal((await read('staff',staff)).jpeg,jpeg);
   await assert.rejects(action('staff',10206,'delete',2,{},staff));
+  // Explicit capability loss must permanently remove only the affected photo share.
+  await f.db.exec(`reset role;update public.staff_capabilities set can_write=false where organization_id='${org}' and user_id='${id(2)}' and module='followup';`);
+  await login(f,2,0);await assert.rejects(read('staff',staff));
+  await f.db.exec(`reset role;update public.staff_capabilities set can_write=true where organization_id='${org}' and user_id='${id(2)}' and module='followup';`);
+  await login(f,2,0);assert.deepEqual((await list('staff',staff)).items,[]);await assert.rejects(read('staff',staff));
+  await login(f,4,0);let item=parseProgressList(await list(),'student').items[0];assert.equal(item.revision,3);assert.equal(item.shared,false);assert.equal(item.threadId,null);assert.equal((await read()).jpeg,jpeg);
+  // A stale share receipt acknowledges the old operation, but cannot restore access.
+  assert.equal((await action('student',10203,'share',1,{threadId:tid})).replayed,true);assert.equal((await list()).items[0].shared,false);
+  await assert.rejects(action('student',10211,'share',2,{threadId:tid}));
+  assert.equal((await action('student',10211,'share',3,{threadId:tid})).revision,4);
+  // Revoking unrelated staff assignment must not affect the current recipient.
+  await f.db.exec(`reset role;delete from public.client_assignments where organization_id='${org}' and client_id='${client}' and user_id='${id(7)}';`);
+  await login(f,4,0);assert.equal((await list()).items[0].revision,4);assert.equal((await list()).items[0].shared,true);
+  await f.db.exec(`reset role;delete from public.client_assignments where organization_id='${org}' and client_id='${client}' and user_id='${id(2)}';insert into public.client_assignments values('${org}','${client}','${id(2)}'),('${org}','${client}','${id(7)}') on conflict do nothing;`);
+  await login(f,2,0);await assert.rejects(read('staff',staff));
+  await login(f,4,0);item=parseProgressList(await list(),'student').items[0];assert.equal(item.revision,5);assert.equal(item.threadId,null);assert.equal(item.shared,false);
+  assert.equal((await action('student',10212,'share',5,{threadId:tid})).revision,6);
+
   await login(f,7,0);assert.deepEqual((await list('staff',[org,client,id(7)])).items,[]);await assert.rejects(read('staff',[org,client,id(7)]));
   await login(f,8,0);await assert.rejects(read('privacy',[null,null,id(8)]));await assert.rejects(read('student',student));
-  await login(f,4,0);assert.equal((await action('student',10207,'withdraw',2,{})).revision,3);await assert.rejects(action('student',10208,'share',2,{threadId:tid}));
+  await login(f,4,0);assert.equal((await action('student',10207,'withdraw',6,{})).revision,7);await assert.rejects(action('student',10208,'share',6,{threadId:tid}));
   await login(f,2,0);await assert.rejects(read('staff',staff));
-  await login(f,4,0);await action('student',10208,'share',3,{threadId:tid});
+  await login(f,4,0);await action('student',10208,'share',7,{threadId:tid});
   await f.db.exec(`reset role;update public.client_users set revoked_at=now() where user_id='${id(4)}';`);
   await login(f,2,0);await assert.rejects(read('staff',staff));
   await login(f,4,0);await assert.rejects(list());assert.equal((await list('privacy',privacy)).items[0].shared,false);assert.equal((await read('privacy',privacy)).jpeg,jpeg);
-  assert.equal((await action('privacy',10209,'delete',4,{},privacy)).deleted,true);assert.equal((await action('privacy',10209,'delete',4,{},privacy)).replayed,true);
+  assert.equal((await action('privacy',10209,'delete',8,{},privacy)).deleted,true);assert.equal((await action('privacy',10209,'delete',8,{},privacy)).replayed,true);
   assert.deepEqual((await list('privacy',privacy)).items,[]);await assert.rejects(read('privacy',privacy));
   await assert.rejects(f.db.query('select * from app_private.progress_photos_v1'));
   await f.db.exec(`reset role;update public.client_users set revoked_at=null,linked_at=linked_at+interval '1 second' where user_id='${id(4)}';`);
@@ -630,5 +648,64 @@ test('Analytics aggregates retained cohorts, distinct active clients, consecutiv
   await login(f,2,0);await assert.rejects(read(30,id(2)));await login(f,4,0);await assert.rejects(read(30,id(4)));
   await login(f,5,0);await assert.rejects(read(30,id(5)));assert.equal(parseAnalytics(await read(30,id(5),id(20)),id(20),30).cohort.total,0);
   await login(f,1,86400);await assert.rejects(read());await f.db.exec('reset role;set role anon');await assert.rejects(read());
+ }finally{await f.db.close();}
+});
+
+test('Integrated release rehearsal: all 17 candidate SQL sources coexist; effective ACL and live-session boundaries',async()=>{
+ const {createHash}=await import('node:crypto');
+ const inventory=JSON.parse(await readFile(new URL('../docs/review/aura-release-inventory.json',import.meta.url),'utf8')) as {version:number;scope:string;sources:{file:string;blobSha:string}[];tables:string[];functions:string[];authenticatedFunctions:string[]};
+ assert.equal(inventory.version,1);assert.equal(inventory.scope,'disposable-review-only');
+ assert.equal(inventory.sources.length,17);assert.equal(inventory.tables.length,25);assert.equal(inventory.functions.length,120);assert.equal(inventory.authenticatedFunctions.length,76);
+ const f=await fixture(),org=id(10),client=id(100),owner=id(1),student=id(4),today=businessToday();
+ const rpc=async(name:string,args:unknown[])=>(await f.db.query<{x:unknown}>('select '+name+'('+args.map((_,i)=>'$'+(i+1)).join(',')+') x',args)).rows[0].x;
+ try{
+  await f.db.exec("reset role;select set_config('request.jwt.claim.sub','',false);select set_config('request.jwt.claims','{}',false);");
+  const baselineTables=(await f.db.query<{name:string}>("select n.nspname||'.'||c.relname name from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname in ('public','app_private') and c.relkind in ('r','p','v','m','f')")).rows.map(x=>x.name);
+  const baselineFunctions=(await f.db.query<{name:string;signature:string}>("select n.nspname||'.'||p.proname name,pg_get_function_identity_arguments(p.oid) signature from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname in ('public','app_private')")).rows;
+  for(const s of inventory.sources){
+   assert.match(s.file,/^[a-z0-9-]+-v1\.sql$/);const bytes=await readFile(new URL('../supabase/review/'+s.file,import.meta.url));
+   // Git blob identity, not a claim that the file has been independently audited.
+   assert.equal(createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex'),s.blobSha,s.file);
+   await f.db.exec('begin;'+bytes.toString('utf8')+'commit;');
+  }
+  const tables=(await f.db.query<{name:string;rls:boolean;anon:boolean;authenticated:boolean}>(`select n.nspname||'.'||c.relname name,c.relrowsecurity rls,
+    (has_table_privilege('anon',c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') or has_any_column_privilege('anon',c.oid,'SELECT,INSERT,UPDATE,REFERENCES')) anon,
+    (has_table_privilege('authenticated',c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') or has_any_column_privilege('authenticated',c.oid,'SELECT,INSERT,UPDATE,REFERENCES')) authenticated
+    from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname in ('public','app_private') and c.relkind in ('r','p','v','m','f')`)).rows.filter(x=>!baselineTables.includes(x.name));
+  assert.deepEqual(tables.map(t=>t.name).sort(),inventory.tables);
+  for(const t of tables){assert.ok(t.rls,t.name+' requires RLS');assert.equal(t.anon,false,t.name+' anonymous raw access');assert.equal(t.authenticated,false,t.name+' authenticated raw access');}
+  const functions=(await f.db.query<{name:string;signature:string;definer:boolean;config:string|null;anon:boolean;authenticated:boolean}>(`select n.nspname||'.'||p.proname name,pg_get_function_identity_arguments(p.oid) signature,p.prosecdef definer,array_to_string(p.proconfig,',') config,
+    has_function_privilege('anon',p.oid,'EXECUTE') anon,has_function_privilege('authenticated',p.oid,'EXECUTE') authenticated
+    from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname in ('public','app_private')`)).rows.filter(x=>!baselineFunctions.some(b=>b.name===x.name&&b.signature===x.signature));
+  assert.deepEqual(functions.map(x=>x.name).sort(),inventory.functions);
+  for(const x of functions){
+   assert.equal(x.anon,false,x.name+' anonymous execute');
+   assert.equal(x.authenticated,inventory.authenticatedFunctions.includes(x.name),x.name+' effective execute');
+   assert.ok(x.config?.split(',').some(v=>v==='search_path=""'||v==='search_path='),x.name+' fixed search path');
+   if(x.name.startsWith('public.'))assert.equal(x.definer,false,x.name+' public invoker');
+  }
+  await f.db.exec(`insert into auth.mfa_factors(user_id,status,factor_type) values('${owner}','verified','totp');`);
+  const studentCalls:[string,unknown[]][]=[
+   ['aura_student_training_plans_v1',[org,client,student]],
+   ['aura_student_recovery_day_v1',[org,client,student,today]],
+   ['aura_student_shared_results_v1',[org,client,student]],
+   ['aura_connect_list_v1',[org,client,student,'student']],
+   ['aura_checkin_list_v1',[org,client,student,'student',null]],
+   ['aura_progress_list_v1',[org,client,student,'student']]
+  ];
+  const managerCalls:[string,unknown[]][]=[
+   ['aura_business_read_v1',[org,owner,'',null,null]],
+   ['aura_finance_read_v1',[org,owner,'',null,null,null]],
+   ['aura_crm_read_v1',[org,owner,'','all',null,null,'',null,null]],
+   ['aura_analytics_business_v1',[org,owner,30]]
+  ];
+  await login(f,4,0);for(const [name,args] of studentCalls)await rpc(name,args);
+  for(const [name,args] of managerCalls)await assert.rejects(rpc(name,args),name);
+  await login(f,1,0);for(const [name,args] of managerCalls)await rpc(name,args);
+  for(const [name,args] of studentCalls)await assert.rejects(rpc(name,args),name);
+  await f.db.exec(`reset role;delete from auth.sessions where user_id in ('${owner}','${student}');`);
+  await login(f,4,0);for(const [name,args] of studentCalls)await assert.rejects(rpc(name,args),name+' revoked session');
+  await login(f,1,0);for(const [name,args] of managerCalls)await assert.rejects(rpc(name,args),name+' revoked session');
+  await f.db.exec('reset role;set role anon');for(const [name,args] of [...studentCalls,...managerCalls])await assert.rejects(rpc(name,args),name+' anonymous');
  }finally{await f.db.close();}
 });

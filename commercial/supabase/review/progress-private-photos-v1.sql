@@ -150,3 +150,34 @@ app_private.progress_read_v1(uuid,uuid,uuid,text,uuid),
 public.aura_progress_read_v1(uuid,uuid,uuid,text,uuid),
 app_private.progress_action_v1(uuid,uuid,uuid,text,uuid,uuid,text,integer,jsonb),
 public.aura_progress_action_v1(uuid,uuid,uuid,text,uuid,uuid,text,integer,jsonb) to authenticated;
+
+-- Revoking a professional's explicit assignment or write-capable follow-up
+-- permission withdraws that recipient's photo shares. A later regrant must NOT
+-- resurrect earlier photo consent. The owner retains their private image.
+create function app_private.progress_staff_revoke_v1()
+returns trigger language plpgsql security definer set search_path='' as $f$
+declare client_filter uuid;
+begin
+ if tg_table_name='staff_capabilities' then
+  if old.module<>'followup' or not old.can_write then return null;end if;
+  if tg_op='UPDATE' then
+   if new.organization_id=old.organization_id and new.user_id=old.user_id and new.module=old.module and new.can_write then return null;end if;
+  end if;
+ elsif tg_table_name='client_assignments' then
+  client_filter:=old.client_id;
+  if tg_op='UPDATE' then
+   if new.organization_id=old.organization_id and new.client_id=old.client_id and new.user_id=old.user_id then return null;end if;
+  end if;
+ else raise exception 'Unexpected photo revocation source';
+ end if;
+ -- Same lock as photo commands, including detached owner withdrawal/deletion.
+ perform pg_advisory_xact_lock(hashtextextended('aura-progress-pilot-v1',0));
+ update app_private.progress_photos_v1 p set thread_id=null,revision=least(p.revision+1,1000000)
+ where p.organization_id=old.organization_id and not p.deleted and p.thread_id is not null
+ and (client_filter is null or p.client_id=client_filter)
+ and exists(select 1 from app_private.connect_threads_v1 t where t.id=p.thread_id and t.organization_id=p.organization_id and t.client_id=p.client_id and t.staff_id=old.user_id);
+ return null;
+end;$f$;
+revoke all on function app_private.progress_staff_revoke_v1() from public,anon,authenticated;
+create trigger progress_assignment_revoked_v1 after delete or update on public.client_assignments for each row execute function app_private.progress_staff_revoke_v1();
+create trigger progress_followup_revoked_v1 after delete or update on public.staff_capabilities for each row execute function app_private.progress_staff_revoke_v1();
