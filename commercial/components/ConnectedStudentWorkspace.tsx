@@ -119,7 +119,7 @@ function ConnectedModules({context,onGuardChange,authorized,revalidation}:{conte
   <nav className="aura-nutrition-tabs" aria-label="Módulos do acompanhamento">{tabs.map(([v,label])=><button type="button" className="outline" key={v} aria-pressed={area===v} onClick={()=>navigate(v)}>{label}</button>)}</nav>
   <p role="status">{message}</p>
   {showPlans&&<>{loading?<p>A consultar planos disponibilizados…</p>:plans?<>
-   {plans.planIds.length===0?<p>Sem planos disponibilizados ou histórico de treino nesta conta.</p>:area!=='recovery'&&<label>Plano de treino<select value={planId??''} onChange={e=>{if(permit()){notify(clean());setPlanId(e.target.value||null);setMessage('');}}}><option value="">Selecionar plano</option>{plans.planIds.map((id,i)=><option value={id} key={id}>Plano {i+1}</option>)}</select></label>}
+   {plans.planIds.length===0?<p>Sem planos disponibilizados ou histórico de treino nesta conta.</p>:<label>Plano de treino<select value={planId??''} onChange={e=>{if(permit()){notify(clean());setPlanId(e.target.value||null);setMessage('');}}}><option value="">Selecionar plano</option>{plans.planIds.map((id,i)=><option value={id} key={id}>Plano {i+1}</option>)}</select></label>}
    {plans.hasMore&&<p>Primeiros 25 planos; poderão existir outros.</p>}
   </>:<p>Planos indisponíveis.</p>}
   <button type="button" className="outline" disabled={loading} onClick={()=>{if(permit()){notify(clean());setPlanId(null);setAttempt(n=>n+1);}}}>Atualizar lista de planos</button></>}
