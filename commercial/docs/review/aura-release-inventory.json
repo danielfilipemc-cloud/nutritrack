@@ -69,6 +69,10 @@
     {
       "file": "business-analytics-v1.sql",
       "blobSha": "ccc1a2c22a9c093a75c52b627cc0113b3239f4dc"
+    },
+    {
+      "file": "privacy-own-records-v1.sql",
+      "blobSha": "cea2b74fad9829bac32953c4a8870fe1fc0654d1"
     }
   ],
   "tables": [
@@ -131,6 +135,7 @@
     "app_private.finance_action_v1",
     "app_private.finance_net_v1",
     "app_private.finance_read_v1",
+    "app_private.privacy_own_records_v1",
     "app_private.professional_360_v1",
     "app_private.professional_assessment_actor_v1",
     "app_private.professional_assessment_list_v1",
@@ -196,6 +201,7 @@
     "public.aura_crm_read_v1",
     "public.aura_finance_action_v1",
     "public.aura_finance_read_v1",
+    "public.aura_privacy_own_records_v1",
     "public.aura_professional_360_v1",
     "public.aura_professional_assessment_list_v1",
     "public.aura_professional_assessment_read_v1",
@@ -236,6 +242,7 @@
     "app_private.crm_read_v1",
     "app_private.finance_action_v1",
     "app_private.finance_read_v1",
+    "app_private.privacy_own_records_v1",
     "app_private.professional_360_v1",
     "app_private.professional_assessment_list_v1",
     "app_private.professional_assessment_read_v1",
@@ -274,6 +281,7 @@
     "public.aura_crm_read_v1",
     "public.aura_finance_action_v1",
     "public.aura_finance_read_v1",
+    "public.aura_privacy_own_records_v1",
     "public.aura_professional_360_v1",
     "public.aura_professional_assessment_list_v1",
     "public.aura_professional_assessment_read_v1",
