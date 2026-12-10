@@ -3,7 +3,7 @@ import {useCallback,useEffect,useRef,useState} from 'react';
 import {db} from '../lib/supabase';
 import {nutritionRequest} from '../lib/nutrition-request';
 import {createAuthenticatedStudentOverviewPort} from '../lib/authenticated-student-overview-port';
-import {loadShoppingPlan,initialShoppingChoices,shoppingRows,shoppingRemaining,shoppingText,shoppingCategories,formatShoppingGrams,defaultAdjustment,parsePantryStock,type ShoppingPlan,type ShoppingChoice,type ShoppingAdjustments,type ShoppingAdjustment,type ShoppingCategory} from '../lib/shopping-plan';
+import {loadShoppingPlan,initialShoppingChoices,shoppingRows,shoppingRemaining,shoppingText,continenteHandoff,shoppingCategories,formatShoppingGrams,defaultAdjustment,parsePantryStock,type ShoppingPlan,type ShoppingChoice,type ShoppingAdjustments,type ShoppingAdjustment,type ShoppingCategory} from '../lib/shopping-plan';
 import type {StudentScope} from '../lib/authenticated-student-overview';
 import {useDraftNavigation} from '../lib/use-draft-navigation';
 type Guard={dirty:boolean;pending:boolean};
@@ -61,8 +61,9 @@ function ScopedShopping({scope,userId,enabled,onGuardChange}:Props){
   if(!current)return;
   setDraft({...current,dirty:true,adjustments:{...current.adjustments,[key]:{...(current.adjustments[key]??defaultAdjustment()),...patch}}});
  }
- async function exportList(){
+ async function exportList(merchant=false){
   if(!plan||!current||invalidStock||!rows.length)return;
+  if(merchant){try{const preview=continenteHandoff(rows,adjustments);if(!window.confirm('Confirma que as descrições não contêm dados pessoais ou clínicos. O ficheiro inclui só os ingredientes por adquirir, em gramas, para reveres antes de entregar ao ChatGPT/Continente. Não será enviado nem efetuada uma compra.\n\n'+preview))return;}catch{setNotice('Não existem linhas por adquirir para preparar.');return;}}
   // Re-read and reauthorize the plan before exporting; no stale export after withdrawal.
   const controller=new AbortController();ctl.current?.abort();ctl.current=controller;setPlan(null);setStatus('loading');
   try{
@@ -70,8 +71,8 @@ function ScopedShopping({scope,userId,enabled,onGuardChange}:Props){
    const freshPlan=await loadShoppingPlan(createAuthenticatedStudentOverviewPort(),scope,userId,async s=>{const r=await nutritionRequest(s,x=>client.rpc('aura_student_nutrition_plan_read',{p_org:scope.organizationId,p_client:scope.clientId}).abortSignal(x));if(r.error)throw Error();return r.data;},controller.signal);
    if(controller.signal.aborted)return;
    if(JSON.stringify(freshPlan)!==current.source){setPlan(freshPlan);setDraft(freshPlan.status==='available'?fresh(freshPlan):null);setStatus('ready');setNotice('O plano mudou. Revê a lista antes de exportar.');return;}
-   const value=shoppingText(rows,adjustments,current.days,plan.revision),url=URL.createObjectURL(new Blob([value],{type:'text/plain;charset=utf-8'})),link=document.createElement('a');
-   link.href=url;link.download='aura-lista-compras.txt';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+   const value=merchant?continenteHandoff(rows,adjustments):shoppingText(rows,adjustments,current.days,plan.revision),url=URL.createObjectURL(new Blob([value],{type:merchant?'application/json':'text/plain;charset=utf-8'})),link=document.createElement('a');
+   link.href=url;link.download=merchant?'aura-continente.json':'aura-lista-compras.txt';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
    setPlan(freshPlan);setStatus('ready');setNotice('Lista exportada. O ficheiro fica fora da área privada; guarda-o com cuidado.');
   }catch{if(!controller.signal.aborted){setDraft(null);setStatus('denied');setNotice('Não foi possível confirmar o plano. Não foi exportado nenhum ficheiro.');}}
  }
@@ -101,7 +102,7 @@ function ScopedShopping({scope,userId,enabled,onGuardChange}:Props){
    </article>;
   })}</section>;
  })}
- <button type="button" disabled={invalidStock||!rows.length} onClick={()=>void exportList()}>Exportar lista de compras</button>
+ <button type="button" disabled={invalidStock||!rows.length} onClick={()=>void exportList()}>Exportar lista de compras</button><button type="button" className="outline" disabled={invalidStock||!rows.length} onClick={()=>void exportList(true)}>Preparar lista para Continente</button><p>Exportação local opcional. Para pesquisar produtos, entrega o ficheiro revisto ao ChatGPT com a ligação Continente. Não existe acesso direto ao carrinho a partir do AURA.</p>
  </>}
  </section>;
 }
