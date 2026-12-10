@@ -1,6 +1,8 @@
 'use client';
 import {useState,type FormEvent} from 'react';
 import {trainingExercise,type TrainingMode} from '../lib/training-catalog';
+import {ExerciseFilterControls} from './ExerciseLibrary';
+import {defaultExerciseFilters,filterExerciseLibrary,type ExerciseFilters} from '../lib/exercise-library';
 import {searchTrainingExercises} from '../lib/training-guidance';
 import TrainingExerciseGuide from './TrainingExerciseGuide';
 import {changeExercise,draftTrainingPlan,newPosition,newBlock,newSession,type PlanDraft,type PositionDraft,type BlockDraft} from '../lib/training-editor';
@@ -10,16 +12,17 @@ const id=()=>crypto.randomUUID();
 const allowRemove=()=>window.confirm('Remover esta parte do rascunho?');
 const units:Record<TrainingMode,string>={reps:'repetições',seconds:'segundos'};
 function PositionEditor({value,onChange}:{value:PositionDraft;onChange:(v:PositionDraft)=>void}){
- const [query,setQuery]=useState('');
+ const [query,setQuery]=useState(''),[filters,setFilters]=useState<ExerciseFilters>(defaultExerciseFilters);
+ const libraryEnabled=process.env.NEXT_PUBLIC_AURA_EXERCISE_LIBRARY==='1';
  const e=value.exerciseId?trainingExercise(value.exerciseId):null;
- const matches=searchTrainingExercises(query),options=e&&!matches.some(x=>x.id===e.id)?[e,...matches]:matches;
+ const matches=libraryEnabled?filterExerciseLibrary(filters):searchTrainingExercises(query),options=e&&!matches.some(x=>x.id===e.id)?[e,...matches]:matches;
  const patch=(p:Partial<PositionDraft>)=>onChange({...value,...p});
  const change=(next:string)=>{if(next!==value.exerciseId&&[value.min,value.max,value.loadKg,value.rir].some(Boolean)&&!window.confirm('Mudar de exercício limpa os objetivos e carga desta posição. Continuar?'))return;onChange(changeExercise(value,next));};
  return <div>
- <label>Pesquisar exercício, músculo ou material<input type="search" value={query} onChange={ev=>setQuery(ev.target.value)}/></label>
+ {libraryEnabled?<ExerciseFilterControls value={filters} onChange={setFilters}/>:<label>Pesquisar exercício, músculo ou material<input type="search" value={query} onChange={ev=>setQuery(ev.target.value)}/></label>}
  {matches.length===0&&<p>Sem correspondências. O exercício já escolhido mantém-se.</p>}
- <label>Exercício<select required value={value.exerciseId} onChange={ev=>change(ev.target.value)}><option value="">Escolher exercício</option>{options.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
- {e&&<><p>{e.equipment} · {e.pattern}</p><TrainingExerciseGuide exerciseId={e.id} onAlternative={next=>{change(next);setQuery('');}}/><label>Unidade<select required value={value.mode} onChange={ev=>{const mode=ev.target.value as PositionDraft['mode'];if(mode===value.mode)return;if([value.min,value.max,value.rir].some(Boolean)&&!window.confirm('Mudar a unidade limpa o intervalo e o RIR. Continuar?'))return;patch({mode,min:'',max:'',rir:''});}}><option value="">Escolher unidade</option>{e.modes.map(m=><option key={m} value={m}>{units[m]}</option>)}</select></label>
+ <label>Exercício<select aria-label="Exercício" required value={value.exerciseId} onChange={ev=>change(ev.target.value)}><option value="">Escolher exercício</option>{options.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
+ {e&&<><p>{e.equipment} · {e.pattern}</p><TrainingExerciseGuide exerciseId={e.id} onAlternative={next=>{change(next);setQuery('');setFilters(defaultExerciseFilters);}}/><label>Unidade<select required value={value.mode} onChange={ev=>{const mode=ev.target.value as PositionDraft['mode'];if(mode===value.mode)return;if([value.min,value.max,value.rir].some(Boolean)&&!window.confirm('Mudar a unidade limpa o intervalo e o RIR. Continuar?'))return;patch({mode,min:'',max:'',rir:''});}}><option value="">Escolher unidade</option>{e.modes.map(m=><option key={m} value={m}>{units[m]}</option>)}</select></label>
  <label>Contagem<select required value={value.counting} onChange={ev=>{const counting=ev.target.value as PositionDraft['counting'];if(counting===value.counting)return;if([value.min,value.max,value.loadKg,value.rir].some(Boolean)&&!window.confirm('Mudar a contagem limpa os objetivos e carga. Continuar?'))return;patch({counting,min:'',max:'',loadKg:'',rir:''});}}><option value="">Escolher contagem</option>{e.sides.map(s=><option key={s} value={s}>{s==='total'?'Total':'Por lado'}</option>)}</select></label>
  <div className="columns"><label>Mínimo<input required inputMode="numeric" value={value.min} onChange={ev=>patch({min:ev.target.value})}/></label><label>Máximo<input required inputMode="numeric" value={value.max} onChange={ev=>patch({max:ev.target.value})}/></label></div>
  {e.load==='external-total-kg'&&<label>Carga externa total (kg), opcional<input inputMode="decimal" value={value.loadKg} onChange={ev=>patch({loadKg:ev.target.value})}/></label>}
