@@ -492,3 +492,46 @@ test('Business commercial catalogue preserves agreed prices and terms, prevents 
   await f.db.exec('reset role;set role anon');await assert.rejects(read());
  }finally{await f.db.close();}
 });
+
+test('Finance explicit obligation, partial receipts, exact replay, correction and void preserve scope and history',async()=>{
+ const {parseFinancePage}=await import('../lib/finance-ledger');
+ const {addDays}=await import('../lib/care');
+ const f=await fixture(),org=id(10),client=id(100),owner=id(1),today=businessToday(),sid=id(10400),aid=id(10401),other=id(10402);
+ const rpc=async(name:string,args:unknown[]=[],p:unknown[]=[org,owner])=>(await f.db.query<{x:any}>('select '+name+'('+[...p,...args].map((_,i)=>'$'+(i+1)).join(',')+') x',[...p,...args])).rows[0].x;
+ const business=(eid:string,n:number,op:string,rev:number,b:unknown)=>rpc('aura_business_action_v1',[eid,id(n),op,rev,JSON.stringify(b)]);
+ const read=(who=owner,selected:string|null=aid,c:string|null=client,o=org)=>rpc('aura_finance_read_v1',['',c,null,selected],[o,who]);
+ const action=(n:number,op:string,rev:number,b:unknown,who=owner,agreement=aid)=>rpc('aura_finance_action_v1',[agreement,id(n),op,rev,JSON.stringify(b)],[org,who]);
+ try{
+  await f.db.exec("reset role;select set_config('request.jwt.claim.sub','',false);select set_config('request.jwt.claims','{}',false);");
+  for(const name of ['business-management-v1.sql','finance-ledger-v1.sql'])await f.db.exec('begin;'+await readFile(new URL('../supabase/review/'+name,import.meta.url),'utf8')+'commit;');
+  await f.db.exec(`insert into auth.mfa_factors(user_id,status,factor_type) values('${id(1)}','verified','totp'),('${id(2)}','verified','totp'),('${id(3)}','verified','totp'),('${id(5)}','verified','totp');`);
+  await login(f,1,0);await business(sid,10403,'service',0,{name:'Synthetic service',priceCents:4900,months:1,active:true});
+  await business(aid,10404,'agreement',0,{clientId:client,serviceId:sid,serviceRevision:1,startsOn:today});
+  await business(other,10405,'agreement',0,{clientId:id(101),serviceId:sid,serviceRevision:1,startsOn:today});
+  let p=parseFinancePage(await read(),org,client,null,aid);assert.equal(p.obligations.length,0);assert.equal(p.summary.unassessed,2);assert.equal(p.summary.outstandingCents,0);
+  const due={dueOn:addDays(today,-1)},receipt={amountCents:2000,receivedOn:today,method:'transfer'};
+  await assert.rejects(action(10406,'receipt',0,receipt));
+  assert.equal((await action(10407,'open',0,due)).revision,1);assert.equal((await action(10407,'open',0,due)).replayed,true);
+  await assert.rejects(action(10407,'open',0,{dueOn:today}));
+  await assert.rejects(action(10408,'receipt',1,{...receipt,amountCents:4901}));await assert.rejects(action(10408,'receipt',1,{...receipt,receivedOn:addDays(today,1)}));
+  assert.equal((await action(10408,'receipt',1,receipt)).revision,2);assert.equal((await action(10408,'receipt',1,receipt)).replayed,true);
+  await assert.rejects(action(10409,'receipt',1,receipt));await assert.rejects(action(10409,'void',2,{reason:'Incorrect'}));
+  p=parseFinancePage(await read(),org,client,null,aid);assert.equal(p.summary.receivedCents,2000);assert.equal(p.summary.outstandingCents,2900);assert.equal(p.summary.overdueCents,2900);
+  await action(10409,'receipt',2,{...receipt,amountCents:2900,method:'mbway'});
+  p=parseFinancePage(await read(),org,client,null,aid);assert.equal(p.summary.outstandingCents,0);assert.equal(p.entries.length,2);
+  await action(10410,'reverse',3,{entryId:id(10408),reason:'Incorrect registration'});
+  await assert.rejects(action(10411,'reverse',4,{entryId:id(10408),reason:'Already corrected'}));
+  p=parseFinancePage(await read(),org,client,null,aid);assert.equal(p.summary.receivedCents,2900);assert.equal(p.summary.outstandingCents,2000);assert.equal(p.entries[2].amountCents,-2000);
+  await business(aid,10412,'cancel',1,{});p=parseFinancePage(await read(),org,client,null,aid);assert.equal(p.summary.outstandingCents,2000);
+  await login(f,3,0);assert.equal((await read(id(3))).business.canManage,false);await assert.rejects(action(10413,'reverse',4,{entryId:id(10409),reason:'No access'},id(3)));
+  await login(f,2,0);await assert.rejects(read(id(2)));await login(f,4,0);await assert.rejects(read(id(4)));
+  await login(f,5,0);await assert.rejects(read(id(5)));assert.equal((await read(id(5),null,null,id(20))).summary.outstandingCents,0);
+  await login(f,1,86400);await assert.rejects(read());await login(f,1,0);await assert.rejects(read(owner,other,client));
+  await action(10413,'reverse',4,{entryId:id(10409),reason:'Incorrect second record'});
+  assert.equal((await action(10414,'void',5,{reason:'Incorrect obligation'})).revision,6);assert.equal((await action(10414,'void',5,{reason:'Incorrect obligation'})).replayed,true);
+  p=parseFinancePage(await read(),org,client,null,aid);assert.equal(p.obligations[0].voided,true);assert.equal(p.entries.length,5);assert.equal(p.summary.assessedCents,0);assert.equal(p.summary.receivedCents,0);assert.equal(p.summary.outstandingCents,0);
+  await assert.rejects(action(10415,'receipt',6,receipt));await assert.rejects(action(10415,'open',6,due));
+  await assert.rejects(f.db.query('select * from app_private.finance_entries_v1'));await assert.rejects(f.db.query('select * from app_private.finance_obligations_v1'));
+  await f.db.exec('reset role;set role anon');await assert.rejects(read());
+ }finally{await f.db.close();}
+});
