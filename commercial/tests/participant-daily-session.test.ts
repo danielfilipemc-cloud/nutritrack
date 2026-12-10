@@ -651,11 +651,11 @@ test('Analytics aggregates retained cohorts, distinct active clients, consecutiv
  }finally{await f.db.close();}
 });
 
-test('Integrated release rehearsal: all 18 candidate SQL sources coexist; effective ACL and live-session boundaries',async()=>{
+test('Integrated release rehearsal: all 19 candidate SQL sources coexist; effective ACL and live-session boundaries',async()=>{
  const {createHash}=await import('node:crypto');
  const inventory=JSON.parse(await readFile(new URL('../docs/review/aura-release-inventory.json',import.meta.url),'utf8')) as {version:number;scope:string;sources:{file:string;blobSha:string}[];tables:string[];functions:string[];authenticatedFunctions:string[]};
  assert.equal(inventory.version,1);assert.equal(inventory.scope,'disposable-review-only');
- assert.equal(inventory.sources.length,18);assert.equal(inventory.tables.length,25);assert.equal(inventory.functions.length,122);assert.equal(inventory.authenticatedFunctions.length,78);
+ assert.equal(inventory.sources.length,19);assert.equal(inventory.tables.length,28);assert.equal(inventory.functions.length,128);assert.equal(inventory.authenticatedFunctions.length,82);
  const f=await fixture(),org=id(10),client=id(100),owner=id(1),student=id(4),today=businessToday();
  const rpc=async(name:string,args:unknown[])=>(await f.db.query<{x:unknown}>('select '+name+'('+args.map((_,i)=>'$'+(i+1)).join(',')+') x',args)).rows[0].x;
  try{
@@ -734,7 +734,44 @@ test('Integrated release rehearsal: all 18 candidate SQL sources coexist; effect
   const result=await own();assert.deepEqual(result.counts,{recovery:1,training:1,messages:1,checkins:1});assert.deepEqual(result.data.recovery[0].body,recoveryBody);assert.deepEqual(result.data.training[0].body,execution);assert.ok(!JSON.stringify(result).includes('Third party training feedback'));assert.ok(!JSON.stringify(result).includes('Third party synthetic plan'));assert.equal(result.data.messages[0].body,'Own synthetic message');assert.deepEqual(result.data.checkins[0].answers,answers);assert.ok(!JSON.stringify(result).includes('Third party synthetic review'));assert.ok(!JSON.stringify(result).includes('Third party synthetic reply'));assert.ok(!JSON.stringify(result).includes(id(8)));assert.equal(result.completeAccountExport,false);
   await f.db.exec(`reset role;update public.client_users set revoked_at=now() where organization_id='${org}' and client_id='${client}' and user_id='${student}';`);
   await login(f,4,0);assert.deepEqual((await own()).counts,result.counts);await assert.rejects(rpc('aura_student_recovery_day_v1',[org,client,student,today]));
-  await login(f,4,86400);await assert.rejects(own());
+  const {parsePrivacyCases}=await import('../lib/privacy-cases');
+  const caseId=id(10900),erasureId=id(10901);
+  const cases=(actor=student,o:string|null=null,selected:string|null=null)=>rpc('aura_privacy_cases_read_v1',[actor,o,null,selected]);
+  const act=(actor:string,manager:boolean,cid:string,n:number,expected:number,op:string,b:unknown,o=org)=>rpc('aura_privacy_case_action_v1',[actor,o,manager,cid,id(n),expected,op,JSON.stringify(b)]) as Promise<{id:string;requestId:string;revision:number;replayed:boolean}>;
+  // Former participant can file a verified case without an active link.
+  const initial=parsePrivacyCases(await cases(),null,null,null);assert.ok(initial.organizations.some(x=>x.id===org));
+  await assert.rejects(act(student,false,caseId,10902,0,'create',{kind:'export'},id(20)));
+  assert.equal((await act(student,false,caseId,10902,0,'create',{kind:'export'})).revision,1);
+  assert.equal((await act(student,false,caseId,10902,0,'create',{kind:'export'})).replayed,true);
+  await assert.rejects(act(student,false,caseId,10902,0,'create',{kind:'erasure'}));
+  await assert.rejects(act(student,false,id(10903),10904,0,'create',{kind:'export'}));
+  await assert.rejects(act(student,false,caseId,10904,1,'respond',{outcome:'provided',reference:'case_123'}));
+  await act(student,false,erasureId,10905,0,'create',{kind:'erasure'});
+  await login(f,8,0);await assert.rejects(cases(id(8),null,caseId));await assert.rejects(act(id(8),false,caseId,10906,1,'withdraw',{}));
+  await login(f,2,0);await assert.rejects(cases(id(2),org));
+  await f.db.exec(`reset role;insert into auth.mfa_factors(user_id,status,factor_type) values('${id(3)}','verified','totp'),('${id(5)}','verified','totp');`);
+  await login(f,3,0);await assert.rejects(cases(id(3),org));await assert.rejects(act(id(3),true,caseId,10906,1,'review',{}));
+  await login(f,5,0);await assert.rejects(cases(id(5),org,caseId));assert.equal(parsePrivacyCases(await cases(id(5),id(20)),id(20),null,null).items.length,0);
+  await assert.rejects(act(id(5),true,caseId,10906,1,'review',{},id(20)));
+
+  await login(f,1,0);const queue=parsePrivacyCases(await cases(owner,org,caseId),org,null,caseId);assert.equal(queue.selected?.subjectId,student);assert.equal(queue.items.length,2);
+  await assert.rejects(act(owner,true,caseId,10906,1,'respond',{outcome:'provided',reference:'case_123'}));
+  await act(owner,true,caseId,10906,1,'review',{});
+  await assert.rejects(act(owner,true,caseId,10907,1,'block',{reason:'retention'}));
+  await act(owner,true,caseId,10907,2,'block',{reason:'retention'});
+  await act(owner,true,caseId,10908,3,'review',{});
+  await assert.rejects(act(owner,true,caseId,10909,4,'respond',{outcome:'partial',reference:'person@example.invalid'}));
+  assert.equal((await act(owner,true,caseId,10909,4,'respond',{outcome:'partial',reference:'case_123'})).revision,5);
+  assert.equal((await act(owner,true,caseId,10909,4,'respond',{outcome:'partial',reference:'case_123'})).replayed,true);
+  await assert.rejects(act(owner,true,caseId,10910,5,'review',{}));
+  await login(f,4,0);const completed=parsePrivacyCases(await cases(student,null,caseId),null,null,caseId);
+  assert.equal(completed.selected?.status,'responded');assert.equal(completed.selected?.outcome,'partial');assert.equal(completed.selected?.reference,null);assert.equal(completed.selected?.subjectId,null);assert.equal(completed.events.length,5);assert.ok(!JSON.stringify(completed).includes('case_123'));
+  await act(student,false,erasureId,10910,1,'withdraw',{});assert.equal(parsePrivacyCases(await cases(student,null,erasureId),null,null,erasureId).selected?.status,'withdrawn');
+  // Neither the response nor withdrawal deletes any actual authored data.
+  assert.deepEqual((await own()).counts,result.counts);
+  await assert.rejects(f.db.query('select * from app_private.privacy_cases_v1'));
+
+  await login(f,4,86400);await assert.rejects(own());await assert.rejects(cases());
   await f.db.exec(`reset role;update public.client_users set revoked_at=null,linked_at=linked_at+interval '1 second' where organization_id='${org}' and client_id='${client}';`);
   await login(f,4,0);
 
@@ -742,8 +779,8 @@ test('Integrated release rehearsal: all 18 candidate SQL sources coexist; effect
   await login(f,1,0);for(const [name,args] of managerCalls)await rpc(name,args);
   for(const [name,args] of studentCalls)await assert.rejects(rpc(name,args),name);
   await f.db.exec(`reset role;delete from auth.sessions where user_id in ('${owner}','${student}');`);
-  await login(f,4,0);for(const [name,args] of studentCalls)await assert.rejects(rpc(name,args),name+' revoked session');await assert.rejects(rpc('aura_privacy_own_records_v1',[student]));
+  await login(f,4,0);for(const [name,args] of studentCalls)await assert.rejects(rpc(name,args),name+' revoked session');await assert.rejects(rpc('aura_privacy_own_records_v1',[student]));await assert.rejects(cases());
   await login(f,1,0);for(const [name,args] of managerCalls)await assert.rejects(rpc(name,args),name+' revoked session');
-  await f.db.exec('reset role;set role anon');for(const [name,args] of [...studentCalls,...managerCalls])await assert.rejects(rpc(name,args),name+' anonymous');await assert.rejects(rpc('aura_privacy_own_records_v1',[student]));
+  await f.db.exec('reset role;set role anon');for(const [name,args] of [...studentCalls,...managerCalls])await assert.rejects(rpc(name,args),name+' anonymous');await assert.rejects(rpc('aura_privacy_own_records_v1',[student]));await assert.rejects(cases());
  }finally{await f.db.close();}
 });
