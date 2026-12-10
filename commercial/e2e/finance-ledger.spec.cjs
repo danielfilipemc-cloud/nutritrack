@@ -24,7 +24,7 @@ async function mock(page,role='owner'){
  return {deny(){allowed=false;}};
 }
 test('Finance route disabled by default',async({page})=>{
- test.skip(enabled,'Default-off build only');await page.goto('/negocio/financas');await expect(page.getByRole('heading',{name:'Finanças indisponível'})).toBeVisible();
+ test.skip(enabled,'Default-off build only');await page.goto('/negocio/financas');await expect(page.getByRole('heading',{name:'Finanças indisponíveis'})).toBeVisible();
 });
 test('Finance explicit obligation, partial receipt and correction on mobile',async({page})=>{
  test.skip(!enabled,'Explicit finance fixture build only');test.setTimeout(60000);const f=await mock(page);await page.setViewportSize({width:320,height:900});await page.goto('/negocio/financas?org='+A);
