@@ -250,7 +250,7 @@ test('explicit sharing publishes selected current fields only, binds recipient, 
   await assert.rejects(publish('composition',assessment,0,1,1,['fatMassKg'],true,9952));
   await login(f);const results=parseSharedResults(await pupil(),today);
   assert.deepEqual(results,[{kind:'composition',sourceId:assessment,revision:1,data:{day:today,method:'bia',bodyFatPct:24.5}},{kind:'goal',sourceId:goal,revision:1,data:{title:'Synthetic shared objective',state:'active'}}]);
-  await login(f,8);await assert.rejects(pupil());assert.deepEqual(await rpc('aura_student_shared_results_v1',[],[id(10),id(101),id(8)]),[]);
+  await login(f,8,0);await assert.rejects(pupil());assert.deepEqual(await rpc('aura_student_shared_results_v1',[],[id(10),id(101),id(8)]),[]);
   await login(f,2,0);await f.db.query('select aura_objective_save($1,$2,$3,$4,$5,$6,1)',[id(10),id(100),goal,'Synthetic changed objective','active',today]);
   await rpc('aura_professional_assessment_save_v1',[assessment,id(9954),1,JSON.stringify({...body,revision:2})]);
   await login(f);assert.deepEqual(await pupil(),[]);

@@ -36,6 +36,7 @@ test('connected modules reuse scoped ports and preserve uncertain Recovery comma
   return reply(r,{code:'42501'},403);
  });
  await page.goto(path);const nav=page.getByRole('navigation',{name:'Módulos do acompanhamento'}),train=page.getByRole('region',{name:'Treino nativo'}),rec=page.getByRole('region',{name:'Recuperação pessoal'});
+ if(process.env.NEXT_PUBLIC_AURA_TODAY==='1')await nav.getByRole('button',{name:'Treino',exact:true}).click();
  await expect(train).toContainText('Treino ligado fictício');
  await nav.getByRole('button',{name:'Recuperação',exact:true}).click();
  await expect(rec.getByRole('heading',{name:/Novo registo/})).toBeVisible();

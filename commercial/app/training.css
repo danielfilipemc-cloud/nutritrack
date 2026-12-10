@@ -29,3 +29,5 @@
 .aura-rehearsal-nav a:focus-visible{outline:2px solid currentColor;outline-offset:2px}
 
 .aura-connected-hidden{display:none!important}
+
+.aura-today{display:grid;gap:1rem;min-width:0}.aura-today-hero{display:grid;gap:.45rem}.aura-today-hero h2,.aura-today-hero p{margin:0}.aura-today-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:1rem}.aura-today-grid article{min-width:0;display:flex;flex-direction:column;gap:.45rem;overflow-wrap:anywhere}.aura-today-grid article h3,.aura-today-grid article p{margin:.25rem 0}.aura-today-grid article button{margin-top:auto;white-space:normal}.aura-today-grid dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem}.aura-today-grid dd{margin:0;font-weight:600}.aura-today-grid ul{padding-inline-start:1.2rem}
