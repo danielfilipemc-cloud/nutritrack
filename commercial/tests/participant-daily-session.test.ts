@@ -535,3 +535,48 @@ test('Finance explicit obligation, partial receipts, exact replay, correction an
   await f.db.exec('reset role;set role anon');await assert.rejects(read());
  }finally{await f.db.close();}
 });
+
+test('CRM exact contact, manual followup, immutable proposal, explicit conversion, suspension and erasure',async()=>{
+ const {parseCrmPage}=await import('../lib/crm-opportunities');
+ const {addDays}=await import('../lib/care');
+ const f=await fixture(),org=id(10),client=id(100),owner=id(1),today=businessToday(),sid=id(10500),aid=id(10501),lead=id(10502),other=id(10503);
+ const rpc=async(name:string,args:unknown[]=[],p:unknown[]=[org,owner])=>(await f.db.query<{x:any}>('select '+name+'('+[...p,...args].map((_,i)=>'$'+(i+1)).join(',')+') x',[...p,...args])).rows[0].x;
+ const business=(eid:string,n:number,op:string,rev:number,b:unknown)=>rpc('aura_business_action_v1',[eid,id(n),op,rev,JSON.stringify(b)]);
+ const read=(who=owner,selected:string|null=lead,c:string|null=client,o=org,filter='all')=>rpc('aura_crm_read_v1',['',filter,null,selected,'',c,null],[o,who]);
+ const action=(n:number,op:string,rev:number,b:unknown,who=owner,lid=lead)=>rpc('aura_crm_action_v1',[lid,id(n),op,rev,JSON.stringify(b)],[org,who]);
+ try{
+  await f.db.exec("reset role;select set_config('request.jwt.claim.sub','',false);select set_config('request.jwt.claims','{}',false);");
+  for(const name of ['business-management-v1.sql','crm-opportunities-v1.sql'])await f.db.exec('begin;'+await readFile(new URL('../supabase/review/'+name,import.meta.url),'utf8')+'commit;');
+  await f.db.exec(`insert into auth.mfa_factors(user_id,status,factor_type) values('${id(1)}','verified','totp'),('${id(2)}','verified','totp'),('${id(3)}','verified','totp'),('${id(5)}','verified','totp');`);
+  await login(f,1,0);await business(sid,10504,'service',0,{name:'Synthetic service',priceCents:4900,months:1,active:true});
+  await business(aid,10505,'agreement',0,{clientId:client,serviceId:sid,serviceRevision:1,startsOn:today});
+  const contact={name:'Synthetic prospect',channel:'email',contact:'example@example.invalid',source:'website'};
+  await assert.rejects(action(10506,'create',0,{...contact,contact:'not-an-email'}));
+  assert.equal((await action(10506,'create',0,contact)).revision,1);assert.equal((await action(10506,'create',0,contact)).replayed,true);
+  await assert.rejects(action(10506,'create',0,{...contact,name:'Changed'}));
+  let p=parseCrmPage(await read(),org,null,lead,client,null);assert.equal(p.items[0].contact,null);assert.equal(p.selected?.contact?.value,contact.contact);
+  assert.ok(!JSON.stringify(p.items).includes(contact.contact));assert.equal(p.summary.new,1);
+  await assert.rejects(action(10507,'proposal',1,{serviceId:sid,serviceRevision:1}));await assert.rejects(action(10507,'win',1,{agreementId:aid}));
+  await action(10507,'contact',1,{});await assert.rejects(action(10508,'schedule',2,{day:addDays(today,-1)}));
+  await action(10508,'schedule',2,{day:today});assert.equal((await read(owner,lead,client,org,'due')).summary.due,1);
+  await action(10509,'proposal',3,{serviceId:sid,serviceRevision:1});
+  await business(sid,10510,'service',1,{name:'Synthetic service',priceCents:6900,months:1,active:true});
+  p=parseCrmPage(await read(),org,null,lead,client,null);assert.equal(p.selected?.proposal?.priceCents,4900);assert.equal(p.business.services[0].priceCents,6900);
+  await assert.rejects(action(10511,'proposal',4,{serviceId:sid,serviceRevision:1}));await assert.rejects(action(10511,'win',4,{agreementId:id(999)}));
+  await action(10511,'win',4,{agreementId:aid});p=parseCrmPage(await read(),org,null,lead,client,null);assert.equal(p.selected?.stage,'won');assert.equal(p.summary.due,0);assert.equal(p.summary.won,1);
+  await assert.rejects(action(10512,'erase',5,{}));
+  await action(10512,'create',0,{...contact,name:'Other synthetic prospect'},owner,other);await action(10513,'contact',1,{},owner,other);await action(10514,'proposal',2,{serviceId:sid,serviceRevision:2},owner,other);
+  await assert.rejects(action(10515,'win',3,{agreementId:aid},owner,other));
+  await action(10515,'schedule',3,{day:today},owner,other);await action(10516,'stop',4,{},owner,other);await assert.rejects(action(10517,'schedule',5,{day:today},owner,other));
+  assert.equal((await read(owner,other)).summary.due,0);await action(10517,'lose',5,{reason:'withdrawn'},owner,other);
+  await login(f,3,0);assert.equal((await read(id(3))).business.canManage,false);await assert.rejects(action(10518,'erase',6,{},id(3),other));
+  await login(f,2,0);await assert.rejects(read(id(2)));await login(f,4,0);await assert.rejects(read(id(4)));
+  await login(f,5,0);await assert.rejects(read(id(5)));assert.equal((await read(id(5),null,null,id(20))).summary.won,0);
+  await login(f,1,86400);await assert.rejects(read());await login(f,1,0);
+  assert.equal((await action(10518,'erase',6,{},owner,other)).revision,7);assert.equal((await action(10518,'erase',6,{},owner,other)).replayed,true);
+  await assert.rejects(read(owner,other));assert.equal((await read(owner,null)).summary.lost,0);
+  await assert.rejects(f.db.query('select * from app_private.crm_leads_v1'));await assert.rejects(f.db.query('select * from app_private.crm_events_v1'));
+  await f.db.exec('reset role');const erased=(await f.db.query<{name:null;contact:null;service_id:null;erased:boolean}>('select name,contact,service_id,erased from app_private.crm_leads_v1 where id=$1',[other])).rows[0];assert.deepEqual(erased,{name:null,contact:null,service_id:null,erased:true});
+  await f.db.exec('set role anon');await assert.rejects(read());
+ }finally{await f.db.close();}
+});
