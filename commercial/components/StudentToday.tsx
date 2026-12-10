@@ -8,7 +8,7 @@ import type {RecoveryTransport} from '../lib/recovery-session';
 import {nutritionRequest} from '../lib/nutrition-request';
 import {db} from '../lib/supabase';
 type Result=Awaited<ReturnType<typeof loadToday>>;
-type Props={scope:StudentScope;userId:string;day:string;planId:string|null;training:TrainingTransport|null;recovery:RecoveryTransport;planEnabled:boolean;onTraining:()=>void;onRecovery:()=>void;onNutrition:()=>void;onPlan:()=>void};
+type Props={scope:StudentScope;userId:string;day:string;planId:string|null;training:TrainingTransport|null;recovery:RecoveryTransport;planEnabled:boolean;onTraining:()=>void;onRecovery:()=>void;onNutrition:()=>void;onPlan:()=>void;onCheckin?:()=>void};
 const fmt=(n:number)=>new Intl.NumberFormat('pt-PT',{maximumFractionDigits:2}).format(n);
 export default function StudentToday(p:Props){
  const [data,setData]=useState<Result|null>(null),[status,setStatus]=useState<'loading'|'ready'|'denied'>('loading'),[attempt,setAttempt]=useState(0);
@@ -26,7 +26,7 @@ export default function StudentToday(p:Props){
   return()=>controller.abort();
  },[p.scope.organizationId,p.scope.clientId,p.userId,p.day,p.planId,p.training,p.recovery,p.planEnabled,attempt]);
  return <section className="aura-today" aria-label="O meu dia" aria-busy={status==='loading'}>
-  <header className="panel aura-today-hero"><span className="eyebrow">AURA TODAY</span><h2>O meu dia</h2><p><time dateTime={p.day}>{new Intl.DateTimeFormat('pt-PT',{dateStyle:'full',timeZone:'Europe/Lisbon'}).format(new Date(p.day+'T12:00:00Z'))}</time></p><p>Consulta o teu plano e regista o que realizaste. Cada área mantém os seus próprios registos.</p><button type="button" className="outline" onClick={()=>{setData(null);setStatus('loading');setAttempt(n=>n+1);}}>Atualizar o meu dia</button></header>
+  <header className="panel aura-today-hero"><span className="eyebrow">AURA TODAY</span><h2>O meu dia</h2><p><time dateTime={p.day}>{new Intl.DateTimeFormat('pt-PT',{dateStyle:'full',timeZone:'Europe/Lisbon'}).format(new Date(p.day+'T12:00:00Z'))}</time></p><p>Consulta o teu plano e regista o que realizaste. Cada área mantém os seus próprios registos.</p><button type="button" className="outline" onClick={()=>{setData(null);setStatus('loading');setAttempt(n=>n+1);}}>Atualizar o meu dia</button>{p.onCheckin&&<button type="button" className="outline" onClick={p.onCheckin}>Abrir check-ins</button>}</header>
   {status==='loading'?<p role="status">A consultar os teus registos…</p>:status==='denied'?<p role="alert">Não foi possível confirmar o acesso ao teu dia. Verifica a sessão.</p>:data&&<div className="aura-today-grid">
    <article className="panel" aria-label="Treino disponível"><h3>Treino</h3>
     {data.training.status==='not-selected'?<p>Seleciona um plano para consultar as sessões.</p>:data.training.status!=='ready'?<p>Treino indisponível neste momento.</p>:<>
