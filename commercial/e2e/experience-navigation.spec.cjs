@@ -1,0 +1,48 @@
+const {test,expect}=require('@playwright/test');
+const {fixture,A,B,C,U,today}=require('./fixtures.cjs');
+const enabled=process.env.NEXT_PUBLIC_AURA_EXPERIENCE==='1';
+const reply=(r,data,status=200)=>r.fulfill({status,contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify(data)});
+const business=(org)=>({organizationId:org,day:today,canManage:true,services:[],clients:[],nextClient:null,selectedClient:null,agreements:[],summary:{active:0,scheduled:0,expired:0,cancelled:0,contractedCents:0,renewals:0}});
+test('Experience commercial switcher keeps tenant, marks current module and protects unsaved edits',async({page})=>{
+ test.skip(!enabled,'Explicit Experience fixture build only');await fixture(page);await page.setViewportSize({width:320,height:900});
+ await page.route('**/rpc/aura_business_read_v1',r=>reply(r,business(r.request().postDataJSON().o)));
+ await page.route('**/rpc/aura_finance_read_v1',r=>reply(r,{business:business(r.request().postDataJSON().o),obligations:[],selectedAgreement:null,entries:[],summary:{assessedCents:0,receivedCents:0,outstandingCents:0,overdueCents:0,unassessed:0}}));
+ await page.goto('/negocio?org='+A);
+ const nav=page.getByRole('navigation',{name:'Módulos de gestão comercial'});
+ await expect(nav.getByRole('link')).toHaveCount(4);await expect(nav.getByRole('link',{name:/Serviços e adesões/})).toHaveAttribute('aria-current','page');
+ await page.getByRole('combobox',{name:/^Estabelecimento/}).selectOption(B);
+ await expect(nav.getByRole('link',{name:/Finanças/})).toHaveAttribute('href','/negocio/financas?org='+B);
+ const services=page.getByRole('region',{name:'Serviços comerciais'});await services.getByLabel('Nome do serviço',{exact:true}).fill('Rascunho fictício');
+ page.once('dialog',d=>d.dismiss());await nav.getByRole('link',{name:/Finanças/}).click();
+ await expect(services.getByLabel('Nome do serviço',{exact:true})).toHaveValue('Rascunho fictício');await expect(page).toHaveURL(/\/negocio\?org=/);
+ page.once('dialog',d=>d.accept());await nav.getByRole('link',{name:/Finanças/}).click();
+ await expect(page).toHaveURL('/negocio/financas?org='+B);
+ await expect(nav.getByRole('link',{name:/Finanças/})).toHaveAttribute('aria-current','page');
+ await expect(page.getByRole('region',{name:'Indicadores financeiros'})).toBeVisible();
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2)).toBe(true);
+});
+test('Experience commercial switcher not shown for coach with no current management role',async({page})=>{
+ test.skip(!enabled,'Explicit Experience fixture build only');await fixture(page,{role:'coach'});await page.goto('/negocio?org='+A);
+ await expect(page.getByText('Esta área é reservada à gestão do estabelecimento.')).toBeVisible();
+ await expect(page.getByRole('navigation',{name:'Módulos de gestão comercial'})).toHaveCount(0);
+});
+test('Experience student navigation groups all enabled modules and hides them after link loss',async({page})=>{
+ test.skip(!enabled,'Explicit Experience fixture build only');await fixture(page);await page.setViewportSize({width:320,height:900});let linked=true;
+ await page.route('**/rest/v1/client_users**',r=>reply(r,linked?[{organization_id:A,client_id:C,user_id:U,revoked_at:null}]:[]));
+ await page.route('**/rpc/aura_student_session_requirement',r=>reply(r,{mode:'recent',satisfied:true,sessionExpiresAt:null,reason:'none',maximumDays:null}));
+ await page.route('**/rpc/aura_student_training_plans_v1',r=>reply(r,{planIds:[],hasMore:false}));
+ await page.route('**/rpc/aura_student_recovery_window_v1',r=>reply(r,[]));
+ await page.route('**/rpc/aura_student_nutrition_diary',r=>reply(r,{meals:[],nextCursor:null}));
+ await page.route('**/rpc/aura_student_nutrition_plan_read',r=>reply(r,{scope:{organizationId:A,clientId:C,userId:U},revision:0,status:'none',recordedAt:null,sourceLabel:null,body:null}));
+ await page.goto('/aluno/acompanhamento/conectado');
+ const nav=page.getByRole('navigation',{name:'Módulos do acompanhamento'});
+ await expect(nav.getByRole('group',{name:'O meu dia'}).getByRole('button')).toHaveCount(4);
+ await expect(nav.getByRole('group',{name:'Alimentação'}).getByRole('button')).toHaveCount(2);
+ await expect(nav.getByRole('group',{name:'Evolução e apoio'}).getByRole('button')).toHaveCount(4);
+ await expect(nav.getByRole('button',{name:'Hoje',exact:true})).toHaveAttribute('aria-pressed','true');
+ await nav.getByRole('button',{name:'Compras',exact:true}).click();
+ await expect(nav.getByRole('button',{name:'Compras',exact:true})).toHaveAttribute('aria-pressed','true');
+ await expect(page.getByRole('region',{name:'Lista de compras'})).toContainText('Não existe um plano alimentar disponibilizado.');
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2)).toBe(true);
+ linked=false;await page.getByRole('button',{name:'Verificar sessão',exact:true}).click();await expect(nav).toHaveCount(0);
+});
