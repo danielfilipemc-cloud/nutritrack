@@ -580,3 +580,55 @@ test('CRM exact contact, manual followup, immutable proposal, explicit conversio
   await f.db.exec('set role anon');await assert.rejects(read());
  }finally{await f.db.close();}
 });
+
+test('Analytics aggregates retained cohorts, distinct active clients, consecutive terms and corrected receipts without exposing identities',async()=>{
+ const {parseAnalytics,ratio}=await import('../lib/business-analytics');
+ const {serviceEnd}=await import('../lib/business-management');
+ const {addDays}=await import('../lib/care');
+ const f=await fixture(),org=id(10),owner=id(1),client=id(100),today=businessToday(),sid=id(10600),sid2=id(10601),old=id(10602),next=id(10603),parallel=id(10604),cancelled=id(10605);
+ const start=addDays(today,-45),end=serviceEnd(start,1),finish=serviceEnd(end,1);
+ const rpc=async(name:string,args:unknown[]=[],p:unknown[]=[org,owner])=>(await f.db.query<{x:any}>('select '+name+'('+[...p,...args].map((_,i)=>'$'+(i+1)).join(',')+') x',[...p,...args])).rows[0].x;
+ const read=(days=30,who=owner,o=org)=>rpc('aura_analytics_business_v1',[days],[o,who]);
+ const business=(eid:string,n:number,op:string,rev:number,b:unknown)=>rpc('aura_business_action_v1',[eid,id(n),op,rev,JSON.stringify(b)]);
+ const crm=(lid:string,n:number,op:string,rev:number,b:unknown)=>rpc('aura_crm_action_v1',[lid,id(n),op,rev,JSON.stringify(b)]);
+ const finance=(aid:string,n:number,op:string,rev:number,b:unknown)=>rpc('aura_finance_action_v1',[aid,id(n),op,rev,JSON.stringify(b)]);
+ try{
+  await f.db.exec("reset role;select set_config('request.jwt.claim.sub','',false);select set_config('request.jwt.claims','{}',false);");
+  for(const name of ['business-management-v1.sql','finance-ledger-v1.sql','crm-opportunities-v1.sql','business-analytics-v1.sql'])await f.db.exec('begin;'+await readFile(new URL('../supabase/review/'+name,import.meta.url),'utf8')+'commit;');
+  await f.db.exec(`insert into auth.mfa_factors(user_id,status,factor_type) values('${id(1)}','verified','totp'),('${id(2)}','verified','totp'),('${id(3)}','verified','totp'),('${id(5)}','verified','totp');`);
+  await login(f,1,0);const zero=parseAnalytics(await read(),org,30);assert.equal(zero.buckets.length,5);assert.equal(ratio(zero.cohort.won,zero.cohort.total),null);assert.equal(zero.finance.outstandingCents,0);
+  await business(sid,10610,'service',0,{name:'Synthetic service',priceCents:4900,months:1,active:true});
+  await business(sid2,10611,'service',0,{name:'Parallel service',priceCents:2900,months:1,active:true});
+  // Historical records in the disposable fixture only; normal business RPC does not backdate starts.
+  await f.db.exec('reset role');
+  for(const [aid,s,from,to,price,name] of [[old,sid,start,end,4900,'Synthetic service'],[next,sid,end,finish,4900,'Synthetic service'],[parallel,sid2,today,serviceEnd(today,1),2900,'Parallel service']] as const){
+   await f.db.query("insert into app_private.business_agreements_v1(id,organization_id,client_id,service_id,service_name,price_cents,months,starts_on,ends_before,revision,created_at) values($1,$2,$3,$4,$5,$6,1,$7,$8,1,($7::date+time '12:00') at time zone 'Europe/Lisbon')",[aid,org,client,s,name,price,from,to]);
+  }
+  await login(f,1,0);
+  await business(cancelled,10612,'agreement',0,{clientId:id(101),serviceId:sid,serviceRevision:1,startsOn:addDays(today,1)});
+  await business(cancelled,10613,'cancel',1,{});
+  const lead=id(10620),lost=id(10621),prior=id(10622),erased=id(10623),contact={name:'Synthetic prospect',channel:'email',contact:'example@example.invalid',source:'website'};
+  await crm(lead,10630,'create',0,contact);await crm(lead,10631,'contact',1,{});await crm(lead,10632,'proposal',2,{serviceId:sid,serviceRevision:1});await crm(lead,10633,'win',3,{agreementId:next});
+  await crm(lost,10634,'create',0,{...contact,source:'referral'});await crm(lost,10635,'lose',1,{reason:'price'});
+  await crm(prior,10636,'create',0,{...contact,source:'social'});
+  await crm(erased,10637,'create',0,contact);await crm(erased,10638,'erase',1,{});
+  await f.db.exec('reset role');await f.db.query("update app_private.crm_leads_v1 set created_at=($2::date+time '12:00') at time zone 'Europe/Lisbon' where id=$1",[prior,addDays(today,-40)]);
+  await login(f,1,0);
+  await finance(next,10640,'open',0,{dueOn:addDays(today,-1)});
+  await finance(next,10641,'receipt',1,{amountCents:2000,receivedOn:today,method:'transfer'});
+  await finance(next,10642,'receipt',2,{amountCents:1000,receivedOn:addDays(today,-40),method:'cash'});
+  await finance(next,10643,'receipt',3,{amountCents:500,receivedOn:addDays(today,-2),method:'mbway'});
+  await finance(next,10644,'reverse',4,{entryId:id(10643),reason:'Incorrect record'});
+  const p=parseAnalytics(await read(),org,30);
+  assert.equal(p.cohort.total,2);assert.equal(p.cohort.won,1);assert.equal(p.cohort.lost,1);assert.equal(p.cohort.sources.referral,1);assert.equal(p.cohort.losses.price,1);assert.equal(ratio(p.cohort.won,p.cohort.total),0.5);
+  assert.deepEqual(p.membership,{activeClients:1,activeAgreements:2,starts:2,cancellations:1,eligibleRenewals:1,renewed:1});
+  assert.deepEqual(p.finance,{assessedCents:4900,receivedCents:3000,outstandingCents:1900,overdueCents:1900,periodReceivedCents:2000});
+  assert.equal(p.buckets.at(-1)?.activeClients,1);
+  const extended=parseAnalytics(await read(90),org,90);assert.equal(extended.cohort.total,3);assert.equal(extended.membership.starts,3);assert.equal(extended.finance.periodReceivedCents,3000);assert.equal(extended.buckets.length,13);
+  for(const secret of [client,sid,next,contact.name,contact.contact,'Synthetic service','Incorrect record'])assert.ok(!JSON.stringify(extended).includes(secret));
+  await assert.rejects(read(31));await login(f,3,0);assert.deepEqual(parseAnalytics(await read(30,id(3)),org,30),p);
+  await login(f,2,0);await assert.rejects(read(30,id(2)));await login(f,4,0);await assert.rejects(read(30,id(4)));
+  await login(f,5,0);await assert.rejects(read(30,id(5)));assert.equal(parseAnalytics(await read(30,id(5),id(20)),id(20),30).cohort.total,0);
+  await login(f,1,86400);await assert.rejects(read());await f.db.exec('reset role;set role anon');await assert.rejects(read());
+ }finally{await f.db.close();}
+});
