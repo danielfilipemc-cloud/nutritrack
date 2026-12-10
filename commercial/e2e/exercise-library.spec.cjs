@@ -20,7 +20,7 @@ test('Exercise Library filters, accent aliases, original schematic and mobile wi
  await expect(lib.getByText('2 exercícios encontrados',{exact:true})).toBeVisible();
  await expect(lib.getByRole('heading',{name:'Peso morto romeno',exact:true})).toBeVisible();
  await lib.getByRole('button',{name:'Limpar filtros'}).click();await search.fill('chair squat');
- const card=lib.locator('article').filter({has:lib.getByRole('heading',{name:'Agachamento ao banco',exact:true})});
+ const card=lib.locator('article').filter({has:page.getByRole('heading',{name:'Agachamento ao banco',exact:true})});
  await expect(card).toBeVisible();await card.getByText('Movimento e orientação',{exact:true}).click();
  await expect(card.getByRole('img',{name:'Agachamento ao banco — esquema de movimento'})).toBeVisible();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2)).toBe(true);

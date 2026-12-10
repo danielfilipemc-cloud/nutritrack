@@ -455,3 +455,40 @@ test('Progress private photo, exact shared contact, revision, withdrawn access a
   await f.db.exec('reset role;set role anon');await assert.rejects(list('privacy',privacy));
  }finally{await f.db.close();}
 });
+
+test('Business commercial catalogue preserves agreed prices and terms, prevents overlaps and isolates manager authority',async()=>{
+ const {parseBusinessPage,serviceEnd}=await import('../lib/business-management');
+ const f=await fixture(),org=id(10),client=id(100),owner=id(1),today=businessToday(),sid=id(10300),aid=id(10301),next=id(10302);
+ const rpc=async(name:string,args:unknown[]=[],p:unknown[]=[org,owner])=>(await f.db.query<{x:any}>('select aura_business_'+name+'_v1('+[...p,...args].map((_,i)=>'$'+(i+1)).join(',')+') x',[...p,...args])).rows[0].x;
+ const read=(who=owner,selected:string|null=client,o=org)=>rpc('read',['',selected,null],[o,who]);
+ const action=(eid:string,n:number,op:string,rev:number,b:unknown,who=owner)=>rpc('action',[eid,id(n),op,rev,JSON.stringify(b)],[org,who]);
+ try{
+  await f.db.exec("reset role;select set_config('request.jwt.claim.sub','',false);select set_config('request.jwt.claims','{}',false);");
+  await f.db.exec('begin;'+await readFile(new URL('../supabase/review/business-management-v1.sql',import.meta.url),'utf8')+'commit;');
+  await f.db.exec(`insert into auth.mfa_factors(user_id,status,factor_type) values('${id(1)}','verified','totp'),('${id(2)}','verified','totp'),('${id(3)}','verified','totp'),('${id(5)}','verified','totp');`);
+  await login(f,1,86400);await assert.rejects(read());await login(f,1,0);
+  assert.equal(parseBusinessPage(await read(),org,client,null).services.length,0);
+  const service={name:'Synthetic service',priceCents:4900,months:1,active:true};
+  assert.equal((await action(sid,10303,'service',0,service)).revision,1);
+  assert.equal((await action(sid,10303,'service',0,service)).replayed,true);
+  await assert.rejects(action(sid,10303,'service',0,{...service,priceCents:5000}));
+  const agreement={clientId:client,serviceId:sid,serviceRevision:1,startsOn:today};
+  await assert.rejects(action(aid,10304,'agreement',0,{...agreement,clientId:id(200)}));
+  assert.equal((await action(aid,10304,'agreement',0,agreement)).revision,1);
+  await assert.rejects(action(id(10309),10305,'agreement',0,agreement));
+  await action(sid,10306,'service',1,{...service,priceCents:6900});
+  let p=parseBusinessPage(await read(),org,client,null);assert.equal(p.services[0].priceCents,6900);assert.equal(p.agreements[0].priceCents,4900);assert.equal(p.agreements[0].endsBefore,serviceEnd(today,1));assert.equal(p.summary.contractedCents,4900);assert.equal(p.summary.active,1);
+  await assert.rejects(action(next,10307,'agreement',0,{...agreement,startsOn:p.agreements[0].endsBefore}));
+  assert.equal((await action(next,10307,'agreement',0,{...agreement,serviceRevision:2,startsOn:p.agreements[0].endsBefore})).revision,1);
+  p=parseBusinessPage(await read(),org,client,null);assert.equal(p.summary.scheduled,1);assert.equal(p.summary.renewals,0);assert.equal(p.agreements.find(x=>x.id===next)?.priceCents,6900);
+  await login(f,3,0);assert.equal((await read(id(3))).canManage,false);await assert.rejects(action(sid,10308,'service',2,service,id(3)));
+  await login(f,2,0);await assert.rejects(read(id(2)));await login(f,4,0);await assert.rejects(read(id(4)));
+  await login(f,5,0);await assert.rejects(read(id(5)));assert.equal((await read(id(5),id(200),id(20))).services.length,0);
+  await login(f,1,0);await assert.rejects(read(owner,id(200)));assert.equal((await action(aid,10308,'cancel',1,{})).revision,2);assert.equal((await action(aid,10308,'cancel',1,{})).replayed,true);
+  p=parseBusinessPage(await read(),org,client,null);assert.equal(p.summary.active,0);assert.equal(p.summary.cancelled,1);assert.equal(p.summary.contractedCents,0);assert.equal(p.summary.scheduled,1);
+  await action(sid,10310,'service',2,{...service,active:false});
+  await assert.rejects(action(id(10311),10312,'agreement',0,{...agreement,serviceRevision:3}));
+  await assert.rejects(f.db.query('select * from app_private.business_services_v1'));await assert.rejects(f.db.query('select * from app_private.business_agreements_v1'));
+  await f.db.exec('reset role;set role anon');await assert.rejects(read());
+ }finally{await f.db.close();}
+});

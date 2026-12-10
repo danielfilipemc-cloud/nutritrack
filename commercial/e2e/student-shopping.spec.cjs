@@ -34,6 +34,10 @@ test('Shopping derives selected preparations, adjusts pantry, exports and hides 
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2)).toBe(true);
  const before=reads,download=page.waitForEvent('download');await view.getByRole('button',{name:'Exportar lista de compras'}).click();const file=await download;expect(file.suggestedFilename()).toBe('aura-lista-compras.txt');expect(reads).toBeGreaterThan(before);
  await expect(view.getByText('Lista exportada.',{exact:false})).toBeVisible();
+ const handoff=page.waitForEvent('download');page.once('dialog',d=>d.accept());await view.getByRole('button',{name:'Preparar lista para Continente'}).click();const merchantFile=await handoff;expect(merchantFile.suggestedFilename()).toBe('aura-continente.json');
+ const bytes=await require('node:fs/promises').readFile(await merchantFile.path(),'utf8');const handoffData=JSON.parse(bytes);expect(handoffData.format).toBe('aura-shopping-handoff-v1');expect(handoffData.items.some(x=>x.label==='Arroz cozido')).toBe(false);expect(bytes).not.toContain(U);expect(bytes).not.toContain(A);expect(bytes).not.toContain('Synthetic private plan');
+ await expect(view.getByText('Lista exportada.',{exact:false})).toBeVisible();
+
  withdrawn=true;await view.getByRole('button',{name:'Atualizar plano da lista'}).click();await expect(view.getByText('O plano foi retirado.',{exact:false})).toBeVisible();await expect(rice).toHaveCount(0);await expect(view.getByRole('button',{name:'Exportar lista de compras'})).toHaveCount(0);
  linked=false;await page.getByRole('button',{name:'Verificar sessão',exact:true}).click();await expect(view).toHaveCount(0);
 });
