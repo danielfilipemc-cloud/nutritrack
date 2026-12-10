@@ -70,7 +70,7 @@ function ScopedConnect({scope,userId,audience,enabled,onGuardChange}:Parameters<
  const blocked=busy||uncertain||status!=='ready';
  return <section className="panel aura-connect" aria-label="Mensagens de acompanhamento" aria-busy={status==='loading'||busy}>
   <header><span className="eyebrow">AURA CONNECT</span><h2>Mensagens</h2><p>Conversa individual com o profissional associado. Não é um canal de urgência; não envies informação desnecessária ou documentos sensíveis.</p></header>
-  <button type="button" className="outline" disabled={busy} onClick={refresh}>Atualizar mensagens</button>
+  <button type="button" className="outline" disabled={busy} onClick={refresh}>Atualizar mensagens</button>{status==='denied'&&selected&&!uncertain&&<button type="button" className="outline" disabled={busy} onClick={()=>select('')}>Voltar às conversas disponíveis</button>}
   <p role="status">{notice}</p>
   {uncertain&&<div role="alert"><p>Pedido por confirmar. A ausência de mensagem no histórico não prova que o envio falhou.</p><button disabled={busy} onClick={()=>{if(pending.current&&window.confirm('Repetir exclusivamente o mesmo pedido?'))void transmit(pending.current);}}>Repetir pedido exato</button>{status==='ready'&&<button className="outline" disabled={busy} onClick={()=>{if(window.confirm('Abandonar o pedido local sem assumir que falhou?')){pending.current=null;setUncertain(false);setDraft('');setLabel('');}}}>Abandonar pedido após consulta</button>}</div>}
   {status==='loading'?<p>A verificar acesso e mensagens…</p>:status==='denied'?<p role="alert">Mensagens indisponíveis neste acompanhamento. Confirma a sessão e as permissões.</p>:list&&<>
