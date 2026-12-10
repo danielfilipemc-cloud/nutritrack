@@ -45,6 +45,7 @@ begin
  'overdueCents',coalesce(sum(q.amount_cents-q.net) filter(where not q.voided and q.due_on<today),0),
  'unassessed', (select count(*) from app_private.business_agreements_v1 a where a.organization_id=o and not a.cancelled and a.price_cents>0 and not exists(select 1 from app_private.finance_obligations_v1 f where f.agreement_id=a.id)))
  into summary from (select f.amount_cents,f.voided,f.due_on,app_private.finance_net_v1(f.agreement_id) net from app_private.finance_obligations_v1 f join app_private.business_agreements_v1 a on a.id=f.agreement_id where a.organization_id=o) q;
+ perform app_private.business_manager_v1(o,u,false);
  return jsonb_build_object('business',base,'obligations',items,'selectedAgreement',agreement,'entries',entries,'summary',summary);
 end;$f$;
 create function app_private.finance_action_v1(o uuid,u uuid,aid uuid,rid uuid,op text,expected integer,b jsonb)
@@ -93,7 +94,7 @@ begin
  why:=b->>'reason';if length(why) not between 2 and 240 or btrim(why)<>why or why ~ '[[:cntrl:]]' then raise exception using errcode='22023',message='Invalid reason';end if;
  insert into app_private.finance_entries_v1(id,agreement_id,seq,kind,amount_cents,reason,actor_id) values(rid,aid,rev,'void',0,why,a);
  end if;
- update app_private.finance_obligations_v1 set revision=rev,voided=op='void' where agreement_id=aid;
+ update app_private.finance_obligations_v1 set revision=rev,voided=(op='void') where agreement_id=aid;
  end if;
  perform app_private.business_manager_v1(o,u,true);
  insert into app_private.finance_receipts_v1(request_id,agreement_id,actor_id,digest,revision) values(rid,aid,a,fp,rev);
