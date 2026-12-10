@@ -11,6 +11,7 @@ import AuraBrand from './AuraBrand';
 import TrainingWorkspace from './TrainingWorkspace';
 import RecoveryWorkspace from './RecoveryWorkspace';
 import StudentSharedResults from './StudentSharedResults';
+import ShoppingWorkspace from './ShoppingWorkspace';
 import ProgressWorkspace from './ProgressWorkspace';
 import CheckinWorkspace from './CheckinWorkspace';
 import ConnectWorkspace from './ConnectWorkspace';
@@ -22,7 +23,8 @@ import PersonalEvolution from './PersonalEvolution';
 
 type Context={userId:string;scope:StudentScope;day:string;generation:number};
 type Status='checking'|'choose'|'empty'|'denied'|'ready';
-type Area='today'|'training'|'recovery'|'evolution'|'nutrition'|'plan'|'connect'|'checkin'|'progress';
+type Area='today'|'training'|'recovery'|'evolution'|'nutrition'|'plan'|'connect'|'checkin'|'progress'|'shopping';
+const shoppingEnabled=process.env.NEXT_PUBLIC_AURA_SHOPPING==='1'&&process.env.NEXT_PUBLIC_AURA_PERSONAL_PLAN==='1';
 const progressEnabled=process.env.NEXT_PUBLIC_AURA_PROGRESS==='1';
 const checkinEnabled=process.env.NEXT_PUBLIC_AURA_CHECKIN==='1';
 const connectEnabled=process.env.NEXT_PUBLIC_AURA_CONNECT==='1';
@@ -115,7 +117,7 @@ function ConnectedModules({context,onGuardChange,authorized,revalidation}:{conte
   return decision!=='confirm'||window.confirm('Descartar alterações não guardadas?');
  }
  function navigate(next:Area){if(next!==area&&permit()){notify(clean());setArea(next);setMessage('');}}
- const tabs:readonly (readonly [Area,string])[]=[...(todayEnabled?[['today','Hoje'] as const]:[]),['training','Treino'],...(todayEnabled?[['nutrition','Diário alimentar'] as const]:[]),...(planEnabled?[['plan','Plano alimentar'] as const]:[]),['recovery','Recuperação'],['evolution','Evolução'],...(connectEnabled?[['connect','Mensagens'] as const]:[]),...(checkinEnabled?[['checkin','Check-ins'] as const]:[]),...(progressEnabled?[['progress','Fotografias'] as const]:[])];
+ const tabs:readonly (readonly [Area,string])[]=[...(todayEnabled?[['today','Hoje'] as const]:[]),['training','Treino'],...(todayEnabled?[['nutrition','Diário alimentar'] as const]:[]),...(planEnabled?[['plan','Plano alimentar'] as const]:[]),['recovery','Recuperação'],['evolution','Evolução'],...(connectEnabled?[['connect','Mensagens'] as const]:[]),...(checkinEnabled?[['checkin','Check-ins'] as const]:[]),...(progressEnabled?[['progress','Fotografias'] as const]:[]),...(shoppingEnabled?[['shopping','Compras'] as const]:[])];
  const showPlans=area==='training'||area==='evolution'||area==='today';
  const training=useMemo(()=>ports&&planId?ports.training(planId):null,[ports,planId]);
  const noTraining=useCallback(async()=>{throw Error('No plan selected');},[]);
@@ -129,9 +131,10 @@ function ConnectedModules({context,onGuardChange,authorized,revalidation}:{conte
    {plans.hasMore&&<p>Primeiros 25 planos; poderão existir outros.</p>}
   </>:<p>Planos indisponíveis.</p>}
   <button type="button" className="outline" disabled={loading} onClick={()=>{if(permit()){notify(clean());setPlanId(null);setAttempt(n=>n+1);}}}>Atualizar lista de planos</button></>}
-  {todayEnabled&&area==='today'&&authorized&&!loading&&<StudentToday key={revalidation+':'+(planId??'none')} scope={scope} userId={userId} day={day} planId={planId} training={training} recovery={ports.recovery} planEnabled={planEnabled} onTraining={()=>navigate('training')} onRecovery={()=>navigate('recovery')} onNutrition={()=>navigate('nutrition')} onPlan={()=>navigate('plan')} onCheckin={checkinEnabled?()=>navigate('checkin'):undefined}/>}
+  {todayEnabled&&area==='today'&&authorized&&!loading&&<StudentToday key={revalidation+':'+(planId??'none')} scope={scope} userId={userId} day={day} planId={planId} training={training} recovery={ports.recovery} planEnabled={planEnabled} onTraining={()=>navigate('training')} onRecovery={()=>navigate('recovery')} onNutrition={()=>navigate('nutrition')} onPlan={()=>navigate('plan')} onCheckin={checkinEnabled?()=>navigate('checkin'):undefined} onShopping={shoppingEnabled?()=>navigate('shopping'):undefined}/>}
   {todayEnabled&&area==='nutrition'&&<NutritionWorkspace key={identityKey} access="student" org={scope.organizationId} clientId={scope.clientId} userId={userId} onDirtyChange={(dirty,pending=false)=>notify({dirty,pending})}/>}
   {planEnabled&&area==='plan'&&<PersonalMealPlan key={identityKey} org={scope.organizationId} clientId={scope.clientId} userId={userId} active={authorized} onDirtyChange={(dirty,pending=false)=>notify({dirty,pending})}/>}
+  {shoppingEnabled&&area==='shopping'&&<ShoppingWorkspace scope={scope} userId={userId} enabled={authorized} onGuardChange={notify}/>}
   {progressEnabled&&area==='progress'&&<ProgressWorkspace scope={scope} userId={userId} audience="student" enabled={authorized} onGuardChange={notify}/>}
   {checkinEnabled&&area==='checkin'&&<CheckinWorkspace scope={scope} userId={userId} audience="student" enabled={authorized} onGuardChange={notify}/>}
   {connectEnabled&&area==='connect'&&<ConnectWorkspace scope={scope} userId={userId} audience="student" enabled={authorized} onGuardChange={notify}/>}
