@@ -37,7 +37,10 @@ export function checkPublicEnvironment(env:Record<string,string|undefined>):Find
  const captcha=env.NEXT_PUBLIC_AURA_TURNSTILE,sitekey=env.NEXT_PUBLIC_AURA_TURNSTILE_SITE_KEY;
  if(captcha&&captcha!=='0'&&captcha!=='1')add('INVALID_CAPTCHA_FLAG','auth');
  if(captcha==='1'&&(!url||!key||!sitekey||!/^[A-Za-z0-9_-]{10,100}$/.test(sitekey)))add('CAPTCHA_CONFIG_MISSING','auth');
+ const diagnostics=env.NEXT_PUBLIC_AURA_OBSERVABILITY;
+ if(diagnostics&&diagnostics!=='0'&&diagnostics!=='1')add('INVALID_DIAGNOSTICS_FLAG','observability');
  const profile=env.AURA_RELEASE_PROFILE;
+ if(profile==='pilot'&&diagnostics==='1')add('LOCAL_DIAGNOSTICS_NOT_FOR_PILOT','observability');
  // A dedicated pilot entry exists but the legacy homepage is still unmodified.
  if(profile==='pilot'&&captcha==='1')add('CAPTCHA_PILOT_NOT_APPROVED','auth');
  if(profile&&profile!=='local'&&profile!=='pilot')add('UNKNOWN_RELEASE_PROFILE','release');
