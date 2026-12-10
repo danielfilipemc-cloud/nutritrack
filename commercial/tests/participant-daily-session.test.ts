@@ -655,9 +655,18 @@ test('Analytics aggregates retained cohorts, distinct active clients, consecutiv
   const baseline=async(days:number)=>(await f.db.query<{day:string;n:number}>(`select ((created_at at time zone 'Europe/Lisbon')::date)::text day,count(*)::int n
    from app_private.crm_leads_v1 where organization_id=$1 and not erased and (created_at at time zone 'Europe/Lisbon')::date between $2::date-($3::int-1) and $2::date group by 1 order by 1`,[org,today,days])).rows;
   const counts30=await baseline(30),counts90=await baseline(90);
+  await f.db.exec('analyze app_private.crm_leads_v1');
+  const plan=async()=>{
+   const q=await f.db.query<{['QUERY PLAN']:unknown}>(`explain (format json) select count(*) from app_private.crm_leads_v1 where organization_id=$1 and not erased and created_at>=($2::date::timestamp at time zone 'Europe/Lisbon') and created_at<(($2::date+1)::timestamp at time zone 'Europe/Lisbon')`,[org,today]);
+   const value=q.rows[0]['QUERY PLAN'];const parsed=typeof value==='string'?JSON.parse(value):value;
+   const root=parsed[0].Plan;return {estimatedCost:Number(root['Total Cost']),mentionsCandidateIndex:JSON.stringify(root).includes('aura_perf_crm_retained_created_v1')};
+  };
+  const beforeIndex=await plan();
   const indexSql=await readFile(new URL('../supabase/review/performance-indexes-v1.sql',import.meta.url),'utf8');
   const crmIndex=indexSql.split('\n').find(line=>line.startsWith('create index aura_perf_crm_retained_created_v1 '));assert.ok(crmIndex);await f.db.exec(crmIndex);
   await f.db.exec('analyze app_private.crm_leads_v1');
+  const afterIndex=await plan();assert.ok(Number.isFinite(beforeIndex.estimatedCost)&&Number.isFinite(afterIndex.estimatedCost));
+  console.log(JSON.stringify({scope:'disposable-crm-query-plan',beforeIndex,afterIndex}));
   await login(f,1,0);
   for(const [days,counts] of [[30,counts30],[90,counts90]] as const){
    const times:number[]=[];
