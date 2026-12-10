@@ -17,7 +17,11 @@ begin
  select jsonb_build_object('recovery',(select count(*) from recovery),'training',(select count(*) from training),'messages',(select count(*) from messages),'checkins',(select count(*) from checkins)) v
  )
  select (select sum(value::bigint) from jsonb_each_text(counts.v)),
- case when (select sum(value::bigint) from jsonb_each_text(counts.v))<=2000 then jsonb_build_object(
+ case when (select sum(value::bigint) from jsonb_each_text(counts.v))<=2000 and (
+ coalesce((select sum(octet_length(r.body::text)) from recovery r),0)+
+ coalesce((select sum(octet_length(e.body::text)) from training e),0)+
+ coalesce((select sum(octet_length(m.body)) from messages m),0)+
+ coalesce((select sum(octet_length(c.answers::text)) from checkins c),0))<=6291456 then jsonb_build_object(
  'format','aura.own-authored-records.v1','completeAccountExport',false,'generatedAt',statement_timestamp(),'userId',a,'counts',counts.v,
  'data',jsonb_build_object(
  'recovery',coalesce((select jsonb_agg(jsonb_build_object('organizationId',r.organization_id,'clientId',r.client_id,'day',r.reported_on,'revision',r.revision,'body',r.body) order by r.organization_id,r.client_id,r.reported_on) from recovery r),'[]'::jsonb),
