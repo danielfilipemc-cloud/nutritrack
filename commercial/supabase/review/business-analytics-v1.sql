@@ -45,7 +45,7 @@ begin
  bucket_rows as (
   select b.start_day,b.end_day,
   (select count(*) from app_private.crm_leads_v1 l where l.organization_id=o and not l.erased and (l.created_at at time zone 'Europe/Lisbon')::date between b.start_day and b.end_day) leads,
-  (select count(*) from agreements a where a.created_day<=today and a.starts_on between b.start_day and b.end_day) starts,
+  (select count(*) from agreements a where a.created_day<=a.starts_on and a.starts_on between b.start_day and b.end_day and (a.cancelled_day is null or a.cancelled_day>a.starts_on)) starts,
   (select count(*) from agreements a where a.cancelled and a.cancelled_day between b.start_day and b.end_day) cancellations,
   (select count(distinct a.client_id) from agreements a where a.created_day<=b.end_day and a.starts_on<=b.end_day and a.ends_before>b.end_day and (a.cancelled_day is null or a.cancelled_day>b.end_day)) active_clients,
   (select coalesce(sum(r.amount_cents),0) from receipts r where r.received_on between b.start_day and b.end_day) received
