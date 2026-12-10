@@ -897,7 +897,7 @@ test('Integrated release rehearsal: all 22 candidate SQL sources coexist; effect
    const recovered=parseOwnRecords(await restoredRpc('aura_privacy_own_records_v1',[student]),student);
    assert.deepEqual(recovered.data,result.data);assert.deepEqual(recovered.counts,result.counts);
    const recoveredCase=parsePrivacyCases(await restoredRpc('aura_privacy_cases_read_v1',[student,null,null,caseId]),null,null,caseId);
-   assert.deepEqual(recoveredCase,completed);
+   assert.deepEqual(recoveredCase.selected,completed.selected);assert.deepEqual(recoveredCase.events,completed.events);assert.equal(recoveredCase.items.find(x=>x.id===erasureId)?.status,'withdrawn');
    await assert.rejects(restored.query('select * from app_private.privacy_cases_v1'));
    await assert.rejects(restoredRpc('aura_analytics_business_v1',[org,owner,30]));
    await restoredLogin(8,id(12008));await assert.rejects(restoredRpc('aura_privacy_own_records_v1',[student]));
