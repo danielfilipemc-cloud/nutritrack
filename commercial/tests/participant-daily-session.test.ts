@@ -632,3 +632,62 @@ test('Analytics aggregates retained cohorts, distinct active clients, consecutiv
   await login(f,1,86400);await assert.rejects(read());await f.db.exec('reset role;set role anon');await assert.rejects(read());
  }finally{await f.db.close();}
 });
+
+test('Integrated release rehearsal: all 17 candidate SQL sources coexist; effective ACL and live-session boundaries',async()=>{
+ const {createHash}=await import('node:crypto');
+ const inventory=JSON.parse(await readFile(new URL('../docs/review/aura-release-inventory.json',import.meta.url),'utf8')) as {version:number;scope:string;sources:{file:string;blobSha:string}[];tables:string[];functions:string[];authenticatedFunctions:string[]};
+ assert.equal(inventory.version,1);assert.equal(inventory.scope,'disposable-review-only');
+ assert.equal(inventory.sources.length,17);assert.equal(inventory.tables.length,25);assert.equal(inventory.functions.length,119);assert.equal(inventory.authenticatedFunctions.length,76);
+ const f=await fixture(),org=id(10),client=id(100),owner=id(1),student=id(4),today=businessToday();
+ const rpc=async(name:string,args:unknown[])=>(await f.db.query<{x:unknown}>('select '+name+'('+args.map((_,i)=>'$'+(i+1)).join(',')+') x',args)).rows[0].x;
+ try{
+  await f.db.exec("reset role;select set_config('request.jwt.claim.sub','',false);select set_config('request.jwt.claims','{}',false);");
+  const baselineTables=(await f.db.query<{name:string}>("select n.nspname||'.'||c.relname name from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname in ('public','app_private') and c.relkind in ('r','p','v','m','f')")).rows.map(x=>x.name);
+  const baselineFunctions=(await f.db.query<{name:string;signature:string}>("select n.nspname||'.'||p.proname name,pg_get_function_identity_arguments(p.oid) signature from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname in ('public','app_private')")).rows;
+  for(const s of inventory.sources){
+   assert.match(s.file,/^[a-z0-9-]+-v1\.sql$/);const bytes=await readFile(new URL('../supabase/review/'+s.file,import.meta.url));
+   // Git blob identity, not a claim that the file has been independently audited.
+   assert.equal(createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex'),s.blobSha,s.file);
+   await f.db.exec('begin;'+bytes.toString('utf8')+'commit;');
+  }
+  const tables=(await f.db.query<{name:string;rls:boolean;anon:boolean;authenticated:boolean}>(`select n.nspname||'.'||c.relname name,c.relrowsecurity rls,
+    (has_table_privilege('anon',c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') or has_any_column_privilege('anon',c.oid,'SELECT,INSERT,UPDATE,REFERENCES')) anon,
+    (has_table_privilege('authenticated',c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') or has_any_column_privilege('authenticated',c.oid,'SELECT,INSERT,UPDATE,REFERENCES')) authenticated
+    from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname in ('public','app_private') and c.relkind in ('r','p','v','m','f')`)).rows.filter(x=>!baselineTables.includes(x.name));
+  assert.deepEqual(tables.map(t=>t.name).sort(),inventory.tables);
+  for(const t of tables){assert.ok(t.rls,t.name+' requires RLS');assert.equal(t.anon,false,t.name+' anonymous raw access');assert.equal(t.authenticated,false,t.name+' authenticated raw access');}
+  const functions=(await f.db.query<{name:string;signature:string;definer:boolean;config:string|null;anon:boolean;authenticated:boolean}>(`select n.nspname||'.'||p.proname name,pg_get_function_identity_arguments(p.oid) signature,p.prosecdef definer,array_to_string(p.proconfig,',') config,
+    has_function_privilege('anon',p.oid,'EXECUTE') anon,has_function_privilege('authenticated',p.oid,'EXECUTE') authenticated
+    from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname in ('public','app_private')`)).rows.filter(x=>!baselineFunctions.some(b=>b.name===x.name&&b.signature===x.signature));
+  assert.deepEqual(functions.map(x=>x.name).sort(),inventory.functions);
+  for(const x of functions){
+   assert.equal(x.anon,false,x.name+' anonymous execute');
+   assert.equal(x.authenticated,inventory.authenticatedFunctions.includes(x.name),x.name+' effective execute');
+   assert.ok(x.config?.split(',').some(v=>v==='search_path=""'||v==='search_path='),x.name+' fixed search path');
+   if(x.name.startsWith('public.'))assert.equal(x.definer,false,x.name+' public invoker');
+  }
+  await f.db.exec(`insert into auth.mfa_factors(user_id,status,factor_type) values('${owner}','verified','totp');`);
+  const studentCalls:[string,unknown[]][]=[
+   ['aura_student_training_plans_v1',[org,client,student]],
+   ['aura_student_recovery_day_v1',[org,client,student,today]],
+   ['aura_student_shared_results_v1',[org,client,student]],
+   ['aura_connect_list_v1',[org,client,student,'student']],
+   ['aura_checkin_list_v1',[org,client,student,'student',null]],
+   ['aura_progress_list_v1',[org,client,student,'student']]
+  ];
+  const managerCalls:[string,unknown[]][]=[
+   ['aura_business_read_v1',[org,owner,'',null,null]],
+   ['aura_finance_read_v1',[org,owner,'',null,null,null]],
+   ['aura_crm_read_v1',[org,owner,'','all',null,null,'',null,null]],
+   ['aura_analytics_business_v1',[org,owner,30]]
+  ];
+  await login(f,4,0);for(const [name,args] of studentCalls)await rpc(name,args);
+  for(const [name,args] of managerCalls)await assert.rejects(rpc(name,args),name);
+  await login(f,1,0);for(const [name,args] of managerCalls)await rpc(name,args);
+  for(const [name,args] of studentCalls)await assert.rejects(rpc(name,args),name);
+  await f.db.exec(`reset role;delete from auth.sessions where user_id in ('${owner}','${student}');`);
+  await login(f,4,0);for(const [name,args] of studentCalls)await assert.rejects(rpc(name,args),name+' revoked session');
+  await login(f,1,0);for(const [name,args] of managerCalls)await assert.rejects(rpc(name,args),name+' revoked session');
+  await f.db.exec('reset role;set role anon');for(const [name,args] of [...studentCalls,...managerCalls])await assert.rejects(rpc(name,args),name+' anonymous');
+ }finally{await f.db.close();}
+});
