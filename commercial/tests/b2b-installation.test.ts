@@ -292,7 +292,7 @@ test('B2B nutrition offers enforce recipient consent, recent MFA, exact publicat
   }
   await f.db.query('insert into public.client_users(organization_id,client_id,user_id) values($1,$2,$3),($1,$4,$5)',[org,client,student,id(101),other]);
   await f.db.query('insert into app_private.organization_security(organization_id,require_sensitive_aal2,revision,updated_by) values($1,true,1,$2)',[org,id(1)]);
-  await login(2,3600);await deny(create(draft.documentId,firstPub.revision,15005));
+  await login(2,3600);await deny(create(draft.documentId,firstPub.revision,15005),'PT403');
   await login(7);await deny(create(draft.documentId,firstPub.revision,15005,student,id(7)));
   await login(2);await deny(create(draft.documentId,firstPub.revision,15005,other));
   await deny(create(draft.documentId,firstPub.revision,15005,student,id(7)));
@@ -306,7 +306,7 @@ test('B2B nutrition offers enforce recipient consent, recent MFA, exact publicat
   assert.deepEqual(preview.personalBody,projectPublishedPlanForReview({documentId:draft.documentId,revision:2,kind:'plan',status:'published',body:preview.source},{documentId:draft.documentId,revision:2}).body);
   await deny(decide({...preview,sourceHash:'0'.repeat(64)},15006,0),'PT409');
   await deny(decide(preview,15006,1),'PT409');
-  await login(4,3600);await deny(decide(preview,15006,0));
+  await login(4,3600);await deny(decide(preview,15006,0),'PT403');
   await login(4);
   const accepted=await decide(preview,15006,0);
   assert.equal(accepted.personalRevision,1);assert.deepEqual(await decide(preview,15006,0),{...accepted,replayed:true});
