@@ -260,12 +260,13 @@ test('extended B2B nutrition rehearses both stores, frozen recipes and private p
 test('B2B nutrition offers enforce recipient consent, recent MFA, exact publication, replay and private revision protection',async()=>{
  const files=await sources(true),f=await foundationFixture(),org=id(10),client=id(100),staff=id(2),student=id(4),other=id(8);
  const offerPath='review/nutrition-plan-offer-v1.sql';
- files.push(verifiedSource(offerPath,'e0431628fef5ddb56bb99bef2ef6dd902c2890b0',await readFile(new URL('../supabase/'+offerPath,import.meta.url))));
+ files.push(verifiedSource(offerPath,'efb1197c145f849eb2cf7cb4b89d9b5f2706ae13',await readFile(new URL('../supabase/'+offerPath,import.meta.url))));
  const discoveryPath='review/nutrition-plan-offer-discovery-v1.sql';
  files.push(verifiedSource(discoveryPath,'a4d385a5ee9b2d0731c22060666b04a8fa5d410e',await readFile(new URL('../supabase/'+discoveryPath,import.meta.url))));
  const rpc=async(name:string,args:unknown[])=>(await f.db.query<{x:any}>('select '+name+'('+args.map((_,i)=>'$'+(i+1)).join(',')+') x',args)).rows[0].x;
  const save=(c:unknown)=>rpc('aura_nutrition_document_save',[org,client,JSON.stringify(c)]);
- const create=(doc:string,rev:number,req:number,recipient=student,actor=staff)=>rpc('aura_nutrition_offer_create_v1',[org,client,actor,recipient,doc,rev,id(req)]);
+ const linkedAt='2026-01-01T00:00:00Z';
+ const create=(doc:string,rev:number,req:number,recipient=student,actor=staff,epoch=linkedAt)=>rpc('aura_nutrition_offer_create_v1',[org,client,actor,recipient,epoch,doc,rev,id(req)]);
  const read=(actor=student)=>rpc('aura_nutrition_offer_read_v1',[org,client,actor]);
  const provenance=(actor=student)=>rpc('aura_nutrition_offer_accepted_v1',[org,client,actor]);
  const recipients=(actor=staff)=>rpc('aura_nutrition_offer_recipients_v1',[org,client,actor]);
@@ -298,11 +299,13 @@ test('B2B nutrition offers enforce recipient consent, recent MFA, exact publicat
   }
   await f.db.query('insert into public.client_users(organization_id,client_id,user_id) values($1,$2,$3),($1,$4,$5)',[org,client,student,id(101),other]);
   await f.db.query('insert into app_private.organization_security(organization_id,require_sensitive_aal2,revision,updated_by) values($1,true,1,$2)',[org,id(1)]);
+  await f.db.query('update public.client_users set linked_at=$1 where organization_id=$2 and client_id=$3 and user_id=$4',[linkedAt,org,client,student]);
   await login(2,3600);await deny(create(draft.documentId,firstPub.revision,15005),'PT403');
   await login(7);await deny(create(draft.documentId,firstPub.revision,15005,student,id(7)));
   await login(2);await deny(create(draft.documentId,firstPub.revision,15005,other));
   const links=await recipients();assert.equal(links.recipients.length,1);assert.equal(links.recipients[0].recipientId,student);assert.equal(links.recipients[0].emailHint,'s***@e***');
   assert.deepEqual(await staffOffers(),{offers:[],nextCursor:null});assert.equal(await staffStatus(15005),null);
+  await deny(create(draft.documentId,firstPub.revision,15005,student,staff,'2026-01-01T00:00:01Z'),'PT409');
   await deny(create(draft.documentId,firstPub.revision,15005,student,id(7)));
   await deny(create(draft.documentId,1,15005),'PT409');
   const offer=await create(draft.documentId,firstPub.revision,15005);
