@@ -73,9 +73,9 @@ export function createNutritionPlanOfferPort(client:NutritionRpcClient,scope:Sco
     return {offerId:identity(x.offerId),operation:x.operation as 'accept'|'withdraw',expectedRevision,personalRevision};
    }catch{throw invalid();}
   },
-  async offer(input:{recipientId:string;documentId:string;documentRevision:number;requestId:string}){
+  async offer(input:{recipientId:string;linkedAt:string;documentId:string;documentRevision:number;requestId:string}){
    active('staff');
-   const raw=await call('staff','aura_nutrition_offer_create_v1',{p_recipient:identity(input.recipientId),p_document:identity(input.documentId),p_revision:revision(input.documentRevision),p_request:identity(input.requestId)},true);
+   const raw=await call('staff','aura_nutrition_offer_create_v1',{p_recipient:identity(input.recipientId),p_linked_at:timestamp(input.linkedAt),p_document:identity(input.documentId),p_revision:revision(input.documentRevision),p_request:identity(input.requestId)},true);
    try{const v=object(raw,['offerId','replayed']);if(typeof v.replayed!=='boolean')throw invalid();return {offerId:identity(v.offerId),replayed:v.replayed};}catch{throw new NutritionPersistenceError('uncertain');}
   },
   async cancel(offerId:string){
