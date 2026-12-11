@@ -82,17 +82,18 @@ begin
  return body;
 end;$fn$;
 
-create function app_private.nutrition_offer_create_v1(p_org uuid,p_client uuid,p_actor uuid,p_recipient uuid,p_document uuid,p_revision bigint,p_request uuid)
+create function app_private.nutrition_offer_create_v1(p_org uuid,p_client uuid,p_actor uuid,p_recipient uuid,p_linked_at timestamptz,p_document uuid,p_revision bigint,p_request uuid)
 returns jsonb language plpgsql security definer set search_path='' set lock_timeout='5s' as $fn$
 declare a uuid;link_time timestamptz;source jsonb;o app_private.nutrition_plan_offers_v1%rowtype;
 begin
  a:=app_private.nutrition_offer_actor_v1(p_org,p_client,p_actor,true);
- if p_request is null or p_request='00000000-0000-0000-0000-000000000000'::uuid or p_recipient is null or p_recipient=a or p_document is null or p_revision is null or p_revision<1 then raise exception using errcode='22023',message='Invalid offer';end if;
+ if p_request is null or p_request='00000000-0000-0000-0000-000000000000'::uuid or p_recipient is null or p_recipient=a or p_linked_at is null or p_document is null or p_revision is null or p_revision<1 then raise exception using errcode='22023',message='Invalid offer';end if;
  perform 1 from public.organizations where id=p_org for update;
  a:=app_private.nutrition_offer_actor_v1(p_org,p_client,p_actor,true);
  select l.linked_at into link_time from public.client_users l join auth.users u on u.id=l.user_id
  where l.organization_id=p_org and l.client_id=p_client and l.user_id=p_recipient and l.revoked_at is null and u.email_confirmed_at is not null and (u.banned_until is null or u.banned_until<=statement_timestamp()) for share of l;
  if not found then raise exception using errcode='42501',message='Recipient unavailable';end if;
+ if link_time is distinct from p_linked_at then raise exception using errcode='PT409',message='Recipient link changed';end if;
  select * into o from app_private.nutrition_plan_offers_v1 where organization_id=p_org and actor=a and request_id=p_request;
  if found then
   if (o.client_id,o.recipient,o.linked_at,o.document_id,o.document_revision) is distinct from (p_client,p_recipient,link_time,p_document,p_revision) then raise exception using errcode='PT409',message='Request conflict';end if;
@@ -207,13 +208,13 @@ create function public.aura_nutrition_offer_accepted_v1(p_org uuid,p_client uuid
 revoke all on function app_private.nutrition_offer_accepted_v1(uuid,uuid,uuid),public.aura_nutrition_offer_accepted_v1(uuid,uuid,uuid) from public,anon,authenticated;
 grant execute on function app_private.nutrition_offer_accepted_v1(uuid,uuid,uuid),public.aura_nutrition_offer_accepted_v1(uuid,uuid,uuid) to authenticated;
 
-create function public.aura_nutrition_offer_create_v1(p_org uuid,p_client uuid,p_actor uuid,p_recipient uuid,p_document uuid,p_revision bigint,p_request uuid) returns jsonb language sql security invoker set search_path='' as $$select app_private.nutrition_offer_create_v1(p_org,p_client,p_actor,p_recipient,p_document,p_revision,p_request);$$;
+create function public.aura_nutrition_offer_create_v1(p_org uuid,p_client uuid,p_actor uuid,p_recipient uuid,p_linked_at timestamptz,p_document uuid,p_revision bigint,p_request uuid) returns jsonb language sql security invoker set search_path='' as $$select app_private.nutrition_offer_create_v1(p_org,p_client,p_actor,p_recipient,p_linked_at,p_document,p_revision,p_request);$$;
 create function public.aura_nutrition_offer_cancel_v1(p_org uuid,p_client uuid,p_actor uuid,p_offer uuid) returns jsonb language sql security invoker set search_path='' as $$select app_private.nutrition_offer_cancel_v1(p_org,p_client,p_actor,p_offer);$$;
 create function public.aura_nutrition_offer_read_v1(p_org uuid,p_client uuid,p_actor uuid) returns jsonb language sql security invoker set search_path='' as $$select app_private.nutrition_offer_read_v1(p_org,p_client,p_actor);$$;
 create function public.aura_nutrition_offer_decide_v1(p_org uuid,p_client uuid,p_actor uuid,p_offer uuid,p_request uuid,p_operation text,p_expected bigint,p_source_hash text) returns jsonb language sql security invoker set search_path='' as $$select app_private.nutrition_offer_decide_v1(p_org,p_client,p_actor,p_offer,p_request,p_operation,p_expected,p_source_hash);$$;
 revoke all on function app_private.nutrition_offer_actor_v1(uuid,uuid,uuid,boolean),app_private.nutrition_offer_projection_v1(jsonb) from public,anon,authenticated;
 do $acl$ declare sig text;ns text;begin
- foreach sig in array array['nutrition_offer_create_v1(uuid,uuid,uuid,uuid,uuid,bigint,uuid)','nutrition_offer_cancel_v1(uuid,uuid,uuid,uuid)','nutrition_offer_read_v1(uuid,uuid,uuid)','nutrition_offer_decide_v1(uuid,uuid,uuid,uuid,uuid,text,bigint,text)'] loop
+ foreach sig in array array['nutrition_offer_create_v1(uuid,uuid,uuid,uuid,timestamptz,uuid,bigint,uuid)','nutrition_offer_cancel_v1(uuid,uuid,uuid,uuid)','nutrition_offer_read_v1(uuid,uuid,uuid)','nutrition_offer_decide_v1(uuid,uuid,uuid,uuid,uuid,text,bigint,text)'] loop
   foreach ns in array array['app_private.','public.aura_'] loop
    execute 'revoke all on function '||ns||sig||' from public,anon,authenticated';
    execute 'grant execute on function '||ns||sig||' to authenticated';
