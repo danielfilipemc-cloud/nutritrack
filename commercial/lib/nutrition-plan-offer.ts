@@ -60,6 +60,19 @@ export function createNutritionPlanOfferPort(client:NutritionRpcClient,scope:Sco
     return {offers,nextCursor};
    }catch{throw invalid();}
   },
+  async offerStatus(requestId:string){
+   const raw=await call('staff','aura_nutrition_offer_request_status_v1',{p_request:identity(requestId)});
+   if(raw===null)return null;
+   try{const x=object(raw,['offerId','recipientId','documentId','documentRevision']);return {offerId:identity(x.offerId),recipientId:identity(x.recipientId),documentId:identity(x.documentId),documentRevision:revision(x.documentRevision)};}catch{throw invalid();}
+  },
+  async decisionStatus(requestId:string){
+   const raw=await call('student','aura_nutrition_offer_decision_status_v1',{p_request:identity(requestId)});
+   if(raw===null)return null;
+   try{const x=object(raw,['offerId','operation','personalRevision','expectedRevision']);const expectedRevision=revision(x.expectedRevision,0),personalRevision=revision(x.personalRevision);
+    if(personalRevision!==expectedRevision+1||!['accept','withdraw'].includes(x.operation as string))throw invalid();
+    return {offerId:identity(x.offerId),operation:x.operation as 'accept'|'withdraw',expectedRevision,personalRevision};
+   }catch{throw invalid();}
+  },
   async offer(input:{recipientId:string;documentId:string;documentRevision:number;requestId:string}){
    active('staff');
    const raw=await call('staff','aura_nutrition_offer_create_v1',{p_recipient:identity(input.recipientId),p_document:identity(input.documentId),p_revision:revision(input.documentRevision),p_request:identity(input.requestId)},true);
