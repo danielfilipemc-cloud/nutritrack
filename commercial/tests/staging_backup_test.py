@@ -48,7 +48,17 @@ class BackupTests(unittest.TestCase):
             def synthetic(args, child_env, log, **kwargs):
                 if args[0] == 'gpg':
                     self.assertNotIn('PGPASSWORD', child_env)
-                    return original(args, child_env, log, **kwargs)
+                    try:
+                        return original(args, child_env, log, **kwargs)
+                    except RuntimeError as exc:
+                        # Only this synthetic fixture may expose bounded GPG diagnostics.
+                        # Remote commands above/below are mocked; never change production logging.
+                        diagnostics = log.read_text(encoding='utf-8', errors='replace')
+                        for key in ('AURA_STAGING_DB_PASSWORD', 'AURA_BACKUP_PASSPHRASE'):
+                            diagnostics = diagnostics.replace(env[key], '[redacted]')
+                        diagnostics = '\n'.join(line for line in diagnostics.splitlines()
+                                                if line.startswith('gpg:'))[-2048:]
+                        self.fail('Synthetic GPG encryption failed: ' + (diagnostics or '[no GPG diagnostic]'))
                 commands.append(args)
                 self.assertEqual(args[:2], ['docker', '--host=unix:///var/run/docker.sock'])
                 self.assertNotIn(env['AURA_STAGING_DB_PASSWORD'], ' '.join(args))
