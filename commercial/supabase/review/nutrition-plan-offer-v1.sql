@@ -183,6 +183,30 @@ begin
 exception when unique_violation then raise exception using errcode='PT409',message='Decision conflict';
 end;$fn$;
 
+-- Student-only recovery of the last accepted source, including original frozen
+-- recipe metadata. It is not a claim that the current personal copy is unchanged
+-- or that the professional publication remains active.
+create function app_private.nutrition_offer_accepted_v1(p_org uuid,p_client uuid,p_actor uuid)
+returns jsonb language plpgsql security definer set search_path='' as $fn$
+declare a uuid:=app_private.nutrition_offer_actor_v1(p_org,p_client,p_actor,false);result jsonb;
+begin
+ select jsonb_build_object('offerId',o.id,'documentId',o.document_id,'documentRevision',o.document_revision,
+  'sourceHash',o.source_hash,'source',v.body,'acceptedRevision',r.personal_revision,
+  'isCurrent',r.personal_revision=(select max(p.revision) from app_private.nutrition_personal_plan_versions p where p.organization_id=p_org and p.client_id=p_client and p.personal_user_id=a),
+  'sourceAvailable',h.published_revision is not distinct from o.document_revision and not exists(select 1 from app_private.nutrition_plan_offer_cancellations_v1 c where c.offer_id=o.id))
+ into result from app_private.nutrition_plan_offer_receipts_v1 r
+ join app_private.nutrition_plan_offers_v1 o on o.id=r.offer_id
+ join public.client_users l on l.organization_id=o.organization_id and l.client_id=o.client_id and l.user_id=o.recipient and l.linked_at=o.linked_at and l.revoked_at is null
+ join public.nutrition_documents h on h.id=o.document_id
+ join public.nutrition_document_versions v on v.document_id=o.document_id and v.revision=o.document_revision and v.status='published'
+ where r.organization_id=p_org and r.client_id=p_client and r.recipient=a and r.operation='accept'
+ order by r.personal_revision desc limit 1;
+ return result;
+end;$fn$;
+create function public.aura_nutrition_offer_accepted_v1(p_org uuid,p_client uuid,p_actor uuid) returns jsonb language sql security invoker set search_path='' as $select app_private.nutrition_offer_accepted_v1(p_org,p_client,p_actor);$;
+revoke all on function app_private.nutrition_offer_accepted_v1(uuid,uuid,uuid),public.aura_nutrition_offer_accepted_v1(uuid,uuid,uuid) from public,anon,authenticated;
+grant execute on function app_private.nutrition_offer_accepted_v1(uuid,uuid,uuid),public.aura_nutrition_offer_accepted_v1(uuid,uuid,uuid) to authenticated;
+
 create function public.aura_nutrition_offer_create_v1(p_org uuid,p_client uuid,p_actor uuid,p_recipient uuid,p_document uuid,p_revision bigint,p_request uuid) returns jsonb language sql security invoker set search_path='' as $$select app_private.nutrition_offer_create_v1(p_org,p_client,p_actor,p_recipient,p_document,p_revision,p_request);$$;
 create function public.aura_nutrition_offer_cancel_v1(p_org uuid,p_client uuid,p_actor uuid,p_offer uuid) returns jsonb language sql security invoker set search_path='' as $$select app_private.nutrition_offer_cancel_v1(p_org,p_client,p_actor,p_offer);$$;
 create function public.aura_nutrition_offer_read_v1(p_org uuid,p_client uuid,p_actor uuid) returns jsonb language sql security invoker set search_path='' as $$select app_private.nutrition_offer_read_v1(p_org,p_client,p_actor);$$;
