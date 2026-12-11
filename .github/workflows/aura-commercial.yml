@@ -1,6 +1,12 @@
 # AURA-only validation; no deployment or production secrets.
 name: AURA commercial validation
 on:
+  workflow_dispatch:
+    inputs:
+      audit_dependencies:
+        description: 'Authorize sending dependency metadata to the npm registry for this audit'
+        type: boolean
+        default: false
   push:
     branches: [saas-foundation, 'design/**', 'feat/aura-**']
     paths: ['commercial/**', '.github/workflows/aura-commercial.yml']
@@ -19,11 +25,25 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version-file: commercial/.nvmrc
           cache: npm
           cache-dependency-path: commercial/package-lock.json
-      - run: npm ci
+      - run: npm ci --no-audit
       - run: npm run check
+
+  dependency-advisories:
+    # Separate explicit consent gate; skipping this job is not advisory clearance.
+    if: github.event_name == 'workflow_dispatch' && inputs.audit_dependencies == true
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: commercial
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: commercial/.nvmrc
+      - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm audit --audit-level=moderate
 
   local-browser:
@@ -35,8 +55,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
-      - run: npm ci
+          node-version-file: commercial/.nvmrc
+      - run: npm ci --no-audit
       - run: npx playwright install --with-deps chromium
       # Fail fast on the integrated local rehearsal before the longer historical suite.
       - run: npx playwright test --config playwright.training-rehearsal.config.cjs
