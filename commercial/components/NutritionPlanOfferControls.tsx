@@ -1,7 +1,7 @@
 'use client';
 // Candidate presentation only. Mount after SQL/Auth review, inside existing
 // scoped controllers. No direct DB access, new client, storage or implicit write.
-import React,{useState} from 'react';
+import React from 'react';
 import type {createNutritionPlanOfferPort} from '../lib/nutrition-plan-offer';
 import type {DocumentVersion} from '../lib/nutrition-document-persistence';
 import type {FrozenDish,PlanBody} from '../lib/nutrition-document-command';
@@ -30,7 +30,7 @@ export function NutritionStaffOfferControls(props:StatusProps&{
  onOffer:(input:OfferInput)=>void;onCancel:(offerId:string)=>void;onMore:()=>void
 }){
  const {publication,recipients,offers,ready,busy,uncertainRequest,onOffer,onCancel,onMore}=props;
- const [chosen,setChosen]=useState(''),[confirmed,setConfirmed]=useState(''),[cancelConfirmed,setCancelConfirmed]=useState('');
+ const [chosen,setChosen]=React.useState(''),[confirmed,setConfirmed]=React.useState(''),[cancelConfirmed,setCancelConfirmed]=React.useState('');
  const recipient=recipients.find(r=>r.recipientId===chosen);
  const source=publication?.kind==='plan'&&publication.status==='published'?publication:null;
  const confirmationKey=source&&recipient?JSON.stringify([source.documentId,source.revision,recipient.recipientId,recipient.linkedAt]):'';
@@ -53,7 +53,7 @@ export function NutritionStudentOfferControls(props:StatusProps&{
  pending:Pending;accepted:Accepted;current:PersonalPlanState|null;ready:boolean;onDecision:(input:DecisionInput)=>void
 }){
  const {pending,accepted,current,ready,busy,uncertainRequest,onDecision}=props;
- const [confirmed,setConfirmed]=useState('');
+ const [confirmed,setConfirmed]=React.useState('');
  const blocked=!ready||busy||!!uncertainRequest||!current;
  const acceptKey=pending&&current?JSON.stringify(['accept',pending.offerId,pending.sourceHash,current.revision]):'';
  const withdrawKey=accepted&&current&&accepted.isCurrent&&current.status==='available'&&current.revision===accepted.acceptedRevision?JSON.stringify(['withdraw',accepted.offerId,accepted.sourceHash,current.revision]):'';
