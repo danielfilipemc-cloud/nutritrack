@@ -260,7 +260,7 @@ test('extended B2B nutrition rehearses both stores, frozen recipes and private p
 test('B2B nutrition offers enforce recipient consent, recent MFA, exact publication, replay and private revision protection',async()=>{
  const files=await sources(true),f=await foundationFixture(),org=id(10),client=id(100),staff=id(2),student=id(4),other=id(8);
  const offerPath='review/nutrition-plan-offer-v1.sql';
- files.push(verifiedSource(offerPath,'83b5a750859bd2cffa15c7c3a990081b4c34fc20',await readFile(new URL('../supabase/'+offerPath,import.meta.url))));
+ files.push(verifiedSource(offerPath,'e0431628fef5ddb56bb99bef2ef6dd902c2890b0',await readFile(new URL('../supabase/'+offerPath,import.meta.url))));
  const rpc=async(name:string,args:unknown[])=>(await f.db.query<{x:any}>('select '+name+'('+args.map((_,i)=>'$'+(i+1)).join(',')+') x',args)).rows[0].x;
  const save=(c:unknown)=>rpc('aura_nutrition_document_save',[org,client,JSON.stringify(c)]);
  const create=(doc:string,rev:number,req:number,recipient=student,actor=staff)=>rpc('aura_nutrition_offer_create_v1',[org,client,actor,recipient,doc,rev,id(req)]);
