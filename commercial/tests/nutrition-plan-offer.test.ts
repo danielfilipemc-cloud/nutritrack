@@ -31,8 +31,9 @@ test('offer transport binds actor and scope, verifies both plan projections and 
  assert.deepEqual(calls.at(-1)?.args,{p_org:scope.organizationId,p_client:scope.clientId,p_actor:scope.userId,p_offer:offerId,p_request:requestId,p_operation:'accept',p_expected:0,p_source_hash:sourceHash});
  reply={offerId,operation:'accept',personalRevision:1,replayed:true};assert.equal((await student.decide(decision)).replayed,true);
  const staff=createNutritionPlanOfferPort(client,actor,'staff');
- reply={offerId,replayed:false};assert.deepEqual(await staff.offer({recipientId:scope.userId,documentId,documentRevision:2,requestId}),reply);
+ reply={offerId,replayed:false};assert.deepEqual(await staff.offer({recipientId:scope.userId,linkedAt:'2026-01-01T00:00:00Z',documentId,documentRevision:2,requestId}),reply);
  assert.equal(calls.at(-1)?.args.p_actor,actor.userId);
+ assert.equal(calls.at(-1)?.args.p_linked_at,'2026-01-01T00:00:00Z');
  reply={offerId,cancelled:true};assert.deepEqual(await staff.cancel(offerId),reply);
  const count=calls.length;
  await assert.rejects(staff.pending(),kind('denied'));
@@ -78,4 +79,19 @@ test('staff discovery verifies minimal projections, ordering and cursor and neve
  const count=calls;const student=createNutritionPlanOfferPort(client,scope,'student');
  await assert.rejects(student.recipients(),kind('denied'));await assert.rejects(student.staffOffers(),kind('denied'));
  assert.equal(calls,count);
+});
+
+
+test('read-only receipt recovery is scoped, validates the exact revision and never retries a write',async()=>{
+ let reply:unknown=null;const calls:{name:string;args:Record<string,unknown>}[]=[];
+ const client:NutritionRpcClient={rpc(name,args){calls.push({name,args});return {abortSignal:async()=>({data:reply,error:null})};}};
+ const staff=createNutritionPlanOfferPort(client,actor,'staff'),student=createNutritionPlanOfferPort(client,scope,'student');
+ assert.equal(await staff.offerStatus(requestId),null);
+ reply={offerId,recipientId:scope.userId,documentId,documentRevision:2};
+ assert.deepEqual(await staff.offerStatus(requestId),reply);
+ reply={offerId,operation:'accept',expectedRevision:0,personalRevision:1};
+ assert.deepEqual(await student.decisionStatus(requestId),reply);
+ reply={offerId,operation:'accept',expectedRevision:0,personalRevision:2};await assert.rejects(student.decisionStatus(requestId),kind('invalid-response'));
+ const count=calls.length;await assert.rejects(staff.decisionStatus(requestId),kind('denied'));await assert.rejects(student.offerStatus(requestId),kind('denied'));assert.equal(calls.length,count);
+ assert.ok(calls.every(c=>c.name.endsWith('_status_v1')&&c.args.p_request===requestId));
 });
