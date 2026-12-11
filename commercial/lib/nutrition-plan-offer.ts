@@ -9,6 +9,7 @@ type Scope={organizationId:string;clientId:string;userId:string};
 const invalid=()=>new NutritionPersistenceError('invalid-response');
 const hash=(v:unknown)=>{if(typeof v!=='string'||!/^[a-f0-9]{64}$/.test(v))throw new TypeError('Invalid source hash');return v;};
 const identity=(v:unknown)=>{const s=uuid(v);if(s==='00000000-0000-0000-0000-000000000000')throw new TypeError('Invalid identity');return s;};
+const timestamp=(v:unknown)=>{if(typeof v!=='string'||v.length>48||!Number.isFinite(Date.parse(v)))throw new TypeError('Invalid timestamp');return v;};
 const sourceInfo=(v:Record<string,unknown>)=>({offerId:identity(v.offerId),documentId:identity(v.documentId),documentRevision:revision(v.documentRevision),sourceHash:hash(v.sourceHash)});
 function projection(v:Record<string,unknown>){
  const info=sourceInfo(v);
@@ -31,6 +32,34 @@ export function createNutritionPlanOfferPort(client:NutritionRpcClient,scope:Sco
  }
  return {
   dispose(){controller.abort();},
+  async recipients(){
+   const raw=await call('staff','aura_nutrition_offer_recipients_v1',{});
+   try{
+    const v=object(raw,['recipients']);if(!Array.isArray(v.recipients)||v.recipients.length>25)throw invalid();
+    const rows=v.recipients.map(raw=>{
+     const x=object(raw,['recipientId','emailHint','linkedAt']);
+     if(x.emailHint!==null&&(typeof x.emailHint!=='string'||!/^.\*\*\*@.\*\*\*$/u.test(x.emailHint)))throw invalid();
+     return {recipientId:identity(x.recipientId),emailHint:x.emailHint as string|null,linkedAt:timestamp(x.linkedAt)};
+    });
+    if(rows.some((r,i)=>r.recipientId===ctx.p_actor||i>0&&rows[i-1].recipientId>=r.recipientId))throw invalid();
+    return rows;
+   }catch{throw invalid();}
+  },
+  async staffOffers(after:string|null=null){
+   const cursor=after===null?null:identity(after);
+   const raw=await call('staff','aura_nutrition_offer_staff_list_v1',{p_after:cursor});
+   try{
+    const v=object(raw,['offers','nextCursor']);if(!Array.isArray(v.offers)||v.offers.length>20)throw invalid();
+    const offers=v.offers.map(raw=>{
+     const x=object(raw,['offerId','recipientId','documentId','documentRevision','requestId','createdAt','cancelled','sourceAvailable']);
+     if(typeof x.cancelled!=='boolean'||typeof x.sourceAvailable!=='boolean')throw invalid();
+     return {offerId:identity(x.offerId),recipientId:identity(x.recipientId),documentId:identity(x.documentId),documentRevision:revision(x.documentRevision),requestId:identity(x.requestId),createdAt:timestamp(x.createdAt),cancelled:x.cancelled,sourceAvailable:x.sourceAvailable};
+    });
+    const nextCursor=v.nextCursor===null?null:identity(v.nextCursor);
+    if(offers.some((o,i)=>cursor!==null&&o.offerId<=cursor||i>0&&offers[i-1].offerId>=o.offerId)||nextCursor!==null&&(offers.length!==20||offers.at(-1)?.offerId!==nextCursor))throw invalid();
+    return {offers,nextCursor};
+   }catch{throw invalid();}
+  },
   async offer(input:{recipientId:string;documentId:string;documentRevision:number;requestId:string}){
    active('staff');
    const raw=await call('staff','aura_nutrition_offer_create_v1',{p_recipient:identity(input.recipientId),p_document:identity(input.documentId),p_revision:revision(input.documentRevision),p_request:identity(input.requestId)},true);
