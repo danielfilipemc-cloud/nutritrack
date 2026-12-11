@@ -364,7 +364,7 @@ test('B2B nutrition offers enforce recipient consent, recent MFA, exact publicat
   await login(4);assert.equal(await provenance(),null);assert.equal(await studentStatus(15016),null);await deny(decide(preview3,15016,2));
   await f.db.exec('reset role;');
   await f.db.query('delete from auth.sessions where user_id=$1',[student]);
-  await login(4);await deny(read());await deny(decide(preview3,15016,2));
+  await login(4);await deny(read(),'PT403');await deny(decide(preview3,15016,2),'PT403');await deny(studentStatus(15016),'PT403');
   await f.db.exec('reset role;set role anon');await deny(read());await deny(decide(preview3,15016,2));await deny(recipients());await deny(staffOffers());
   await f.db.exec('reset role;');
   assert.deepEqual(await historical(f.db),baseline);
