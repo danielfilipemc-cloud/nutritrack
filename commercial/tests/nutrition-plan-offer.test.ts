@@ -56,3 +56,26 @@ test('offer transport fails closed on malformed preview, wrong receipt, denied s
  const lost:NutritionRpcClient={rpc(){return {abortSignal:async()=>{throw Error('lost acknowledgement');}};}};
  await assert.rejects(createNutritionPlanOfferPort(lost,scope,'student').decide(decision),kind('uncertain'));
 });
+
+
+test('staff discovery verifies minimal projections, ordering and cursor and never accepts student fields',async()=>{
+ const linkedAt='2026-01-01T00:00:00Z',recipient={recipientId:scope.userId,emailHint:'s***@e***',linkedAt};
+ const row={offerId,recipientId:scope.userId,documentId,documentRevision:2,requestId,createdAt:linkedAt,cancelled:false,sourceAvailable:true};
+ let reply:unknown={recipients:[recipient]};let calls=0;
+ const client:NutritionRpcClient={rpc(){calls++;return {abortSignal:async()=>({data:reply,error:null})};}};
+ const staff=createNutritionPlanOfferPort(client,actor,'staff');
+ assert.deepEqual(await staff.recipients(),[recipient]);
+ for(const bad of [{...recipient,emailHint:'student@example.invalid'},{...recipient,recipientId:actor.userId},{...recipient,linkedAt:'bad'},{...recipient,feedback:'private'}]){
+  reply={recipients:[bad]};await assert.rejects(staff.recipients(),kind('invalid-response'));
+ }
+ reply={recipients:[recipient,recipient]};await assert.rejects(staff.recipients(),kind('invalid-response'));
+ reply={offers:[row],nextCursor:null};assert.deepEqual(await staff.staffOffers(),reply);
+ for(const bad of [{...row,accepted:true},{...row,personalRevision:1},{...row,cancelled:'false'}]){
+  reply={offers:[bad],nextCursor:null};await assert.rejects(staff.staffOffers(),kind('invalid-response'));
+ }
+ reply={offers:[row],nextCursor:offerId};await assert.rejects(staff.staffOffers(),kind('invalid-response'));
+ reply={offers:[row],nextCursor:null};await assert.rejects(staff.staffOffers(offerId),kind('invalid-response'));
+ const count=calls;const student=createNutritionPlanOfferPort(client,scope,'student');
+ await assert.rejects(student.recipients(),kind('denied'));await assert.rejects(student.staffOffers(),kind('denied'));
+ assert.equal(calls,count);
+});
