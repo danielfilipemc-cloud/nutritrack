@@ -262,7 +262,7 @@ test('B2B nutrition offers enforce recipient consent, recent MFA, exact publicat
  const offerPath='review/nutrition-plan-offer-v1.sql';
  files.push(verifiedSource(offerPath,'e0431628fef5ddb56bb99bef2ef6dd902c2890b0',await readFile(new URL('../supabase/'+offerPath,import.meta.url))));
  const discoveryPath='review/nutrition-plan-offer-discovery-v1.sql';
- files.push(verifiedSource(discoveryPath,'43a0469d0c1595ad7f48d7a92be65695dbac2957',await readFile(new URL('../supabase/'+discoveryPath,import.meta.url))));
+ files.push(verifiedSource(discoveryPath,'a4d385a5ee9b2d0731c22060666b04a8fa5d410e',await readFile(new URL('../supabase/'+discoveryPath,import.meta.url))));
  const rpc=async(name:string,args:unknown[])=>(await f.db.query<{x:any}>('select '+name+'('+args.map((_,i)=>'$'+(i+1)).join(',')+') x',args)).rows[0].x;
  const save=(c:unknown)=>rpc('aura_nutrition_document_save',[org,client,JSON.stringify(c)]);
  const create=(doc:string,rev:number,req:number,recipient=student,actor=staff)=>rpc('aura_nutrition_offer_create_v1',[org,client,actor,recipient,doc,rev,id(req)]);
@@ -270,6 +270,8 @@ test('B2B nutrition offers enforce recipient consent, recent MFA, exact publicat
  const provenance=(actor=student)=>rpc('aura_nutrition_offer_accepted_v1',[org,client,actor]);
  const recipients=(actor=staff)=>rpc('aura_nutrition_offer_recipients_v1',[org,client,actor]);
  const staffOffers=(actor=staff,after:string|null=null)=>rpc('aura_nutrition_offer_staff_list_v1',[org,client,actor,after]);
+ const staffStatus=(request:number,actor=staff)=>rpc('aura_nutrition_offer_request_status_v1',[org,client,actor,id(request)]);
+ const studentStatus=(request:number,actor=student)=>rpc('aura_nutrition_offer_decision_status_v1',[org,client,actor,id(request)]);
  const cancel=(offer:string,actor=staff)=>rpc('aura_nutrition_offer_cancel_v1',[org,client,actor,offer]);
  const decide=(offer:{offerId:string;sourceHash:string},req:number,expected:number,op='accept',actor=student)=>rpc('aura_nutrition_offer_decide_v1',[org,client,actor,offer.offerId,id(req),op,expected,offer.sourceHash]);
  const own=()=>rpc('aura_student_nutrition_plan_read',[org,client]);
@@ -300,18 +302,19 @@ test('B2B nutrition offers enforce recipient consent, recent MFA, exact publicat
   await login(7);await deny(create(draft.documentId,firstPub.revision,15005,student,id(7)));
   await login(2);await deny(create(draft.documentId,firstPub.revision,15005,other));
   const links=await recipients();assert.equal(links.recipients.length,1);assert.equal(links.recipients[0].recipientId,student);assert.equal(links.recipients[0].emailHint,'s***@e***');
-  assert.deepEqual(await staffOffers(),{offers:[],nextCursor:null});
+  assert.deepEqual(await staffOffers(),{offers:[],nextCursor:null});assert.equal(await staffStatus(15005),null);
   await deny(create(draft.documentId,firstPub.revision,15005,student,id(7)));
   await deny(create(draft.documentId,1,15005),'PT409');
   const offer=await create(draft.documentId,firstPub.revision,15005);
   assert.deepEqual(await create(draft.documentId,firstPub.revision,15005),{...offer,replayed:true});
+  assert.deepEqual(await staffStatus(15005),{offerId:offer.offerId,recipientId:student,documentId:draft.documentId,documentRevision:2});await deny(studentStatus(15006,staff));
   const staffBefore=await staffOffers();assert.equal(staffBefore.offers.length,1);assert.equal(staffBefore.offers[0].offerId,offer.offerId);assert.equal(staffBefore.offers[0].requestId,id(15005));
   assert.deepEqual(Object.keys(staffBefore.offers[0]).sort(),['cancelled','createdAt','documentId','documentRevision','offerId','recipientId','requestId','sourceAvailable'].sort());
   assert.deepEqual(await staffOffers(staff,offer.offerId),{offers:[],nextCursor:null});
   await deny(read(staff));await deny(provenance(staff));await deny(f.db.query('select * from app_private.nutrition_plan_offer_receipts_v1'));
   await login(8);await deny(read(other));await deny(decide({...offer,sourceHash:'0'.repeat(64)},15006,0,'accept',other));
   await login(4);assert.equal((await own()).status,'none');assert.equal(await provenance(),null);
-  await deny(recipients(student));await deny(staffOffers(student));
+  await deny(recipients(student));await deny(staffOffers(student));await deny(staffStatus(15005,student));assert.equal(await studentStatus(15006),null);
   const preview=await read();assert.equal(preview.offerId,offer.offerId);assert.equal(preview.documentRevision,2);
   assert.deepEqual(preview.personalBody,projectPublishedPlanForReview({documentId:draft.documentId,revision:2,kind:'plan',status:'published',body:preview.source},{documentId:draft.documentId,revision:2}).body);
   await deny(decide({...preview,sourceHash:'0'.repeat(64)},15006,0),'PT409');
@@ -319,6 +322,7 @@ test('B2B nutrition offers enforce recipient consent, recent MFA, exact publicat
   await login(4,3600);await deny(decide(preview,15006,0),'PT403');
   await login(4);
   const accepted=await decide(preview,15006,0);
+  assert.deepEqual(await studentStatus(15006),{offerId:offer.offerId,operation:'accept',personalRevision:1,expectedRevision:0});
   assert.equal(accepted.personalRevision,1);assert.deepEqual(await decide(preview,15006,0),{...accepted,replayed:true});
   assert.equal(await read(),null);assert.deepEqual((await own()).body,preview.personalBody);
   const recovered=await provenance();assert.equal(recovered.offerId,offer.offerId);assert.equal(recovered.acceptedRevision,1);assert.equal(recovered.isCurrent,true);assert.equal(recovered.sourceAvailable,true);assert.deepEqual(recovered.source,preview.source);
@@ -354,7 +358,7 @@ test('B2B nutrition offers enforce recipient consent, recent MFA, exact publicat
   assert.deepEqual((await own()).body,privateBody);
   await f.db.exec('reset role;');
   await f.db.query('update public.client_users set linked_at=linked_at+interval \'1 second\' where organization_id=$1 and client_id=$2 and user_id=$3',[org,client,student]);
-  await login(4);assert.equal(await provenance(),null);await deny(decide(preview3,15016,2));
+  await login(4);assert.equal(await provenance(),null);assert.equal(await studentStatus(15016),null);await deny(decide(preview3,15016,2));
   await f.db.exec('reset role;');
   await f.db.query('delete from auth.sessions where user_id=$1',[student]);
   await login(4);await deny(read());await deny(decide(preview3,15016,2));
