@@ -1,3 +1,4 @@
+import hashlib
 import importlib.util
 import io
 import json
@@ -77,16 +78,24 @@ class BackupTests(unittest.TestCase):
             self.assertFalse(list(Path(tmp).glob('aura-private-*')))
             cipher = output / 'aura-staging-private-backup.tar.gpg'
             self.assertNotIn(b'synthetic-private-data', cipher.read_bytes())
+            self.assertEqual((output / 'SHA256.txt').read_text().split(),
+                             [hashlib.sha256(cipher.read_bytes()).hexdigest(), cipher.name])
             keyring = Path(tmp) / 'decrypt-keyring'
             keyring.mkdir(mode=0o700)
-            result = subprocess.run(['gpg', '--batch', '--pinentry-mode', 'loopback', '--homedir', str(keyring),
-                                     '--passphrase-fd', '0', '--decrypt', str(cipher)], input=(env['AURA_BACKUP_PASSPHRASE'] + '\n').encode(),
-                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True)
+            crypto_env = {k: v for k, v in env.items() if k not in ('AURA_STAGING_DB_PASSWORD', 'AURA_BACKUP_PASSPHRASE')}
+            result = subprocess.run(['gpg', '--batch', '--no-symkey-cache', '--pinentry-mode', 'loopback',
+                                     '--homedir', backup.gpg_path(keyring, crypto_env), '--passphrase-fd', '0',
+                                     '--decrypt', backup.gpg_path(cipher, crypto_env)],
+                                    env=crypto_env, input=(env['AURA_BACKUP_PASSPHRASE'] + '\n').encode(),
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True, timeout=120)
             with tarfile.open(fileobj=io.BytesIO(result.stdout)) as archive:
                 manifest = json.load(archive.extractfile('manifest.json'))
                 self.assertFalse(manifest['recoveryVerified'])
                 self.assertEqual(manifest['project'], backup.PROJECT)
                 self.assertEqual(archive.extractfile('staging.dump').read(), b'PGDMP-synthetic-private-data')
+                self.assertEqual(set(manifest['files']), {'staging.dump', 'roles.sql', 'archive-list.txt'})
+                for name, digest in manifest['files'].items():
+                    self.assertEqual(hashlib.sha256(archive.extractfile(name).read()).hexdigest(), digest)
             remote = [a for a in commands if '--dbname=' + backup.CONNECTION in a]
             self.assertEqual(len(remote), 3)
             self.assertTrue(all('sslmode=verify-full' in ' '.join(a) for a in remote))
