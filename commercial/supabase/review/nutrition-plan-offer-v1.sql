@@ -203,7 +203,7 @@ begin
  order by r.personal_revision desc limit 1;
  return result;
 end;$fn$;
-create function public.aura_nutrition_offer_accepted_v1(p_org uuid,p_client uuid,p_actor uuid) returns jsonb language sql security invoker set search_path='' as $select app_private.nutrition_offer_accepted_v1(p_org,p_client,p_actor);$;
+create function public.aura_nutrition_offer_accepted_v1(p_org uuid,p_client uuid,p_actor uuid) returns jsonb language sql security invoker set search_path='' as $fn$select app_private.nutrition_offer_accepted_v1(p_org,p_client,p_actor);$fn$;
 revoke all on function app_private.nutrition_offer_accepted_v1(uuid,uuid,uuid),public.aura_nutrition_offer_accepted_v1(uuid,uuid,uuid) from public,anon,authenticated;
 grant execute on function app_private.nutrition_offer_accepted_v1(uuid,uuid,uuid),public.aura_nutrition_offer_accepted_v1(uuid,uuid,uuid) to authenticated;
 
