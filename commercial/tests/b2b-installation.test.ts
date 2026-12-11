@@ -155,6 +155,9 @@ test('extended B2B nutrition rehearses both stores, frozen recipes and private p
  const planRead=()=>rpc('aura_student_nutrition_plan_read',[org,client]);
  const studentMeal=(c:unknown)=>rpc('aura_student_nutrition_meal_save',[org,client,JSON.stringify(c)]);
  const staffMeal=(c:unknown)=>rpc('aura_nutrition_meal_save',[org,client,JSON.stringify(c)]);
+ const badMeal=(request:number)=>{const command=personalCommand(request);command.items[0].composition.nutrients={calories:null,protein:80,carbs:80,fat:80};return command;};
+ const feedback={contractVersion:1,requestId:id(13009),expectedRevision:1,operation:'feedback',body:null,comment:'Synthetic private feedback'};
+ const saveFeedback=()=>rpc('aura_student_nutrition_plan_change',[org,client,JSON.stringify(feedback)]);
  const login=async(n:number)=>{
   await f.asUser(n);
   const claims={sub:id(n),session_id:id(9000+n),exp:Math.floor(Date.now()/1000)+900,aal:'aal2',amr:[{method:'totp',timestamp:Math.floor(Date.now()/1000)}]};
@@ -181,6 +184,7 @@ test('extended B2B nutrition rehearses both stores, frozen recipes and private p
   assert.equal((await rpc('aura_nutrition_water_save',[org,client,JSON.stringify(waterCommand(13005))])).revision,1);
   const staffReceipt=await staffMeal(personalCommand(13006));
   assert.equal(staffReceipt.revision,1);
+  await deny(staffMeal(badMeal(13010)),'22023');
   // Read only the currently published, exact scope/revision as a privileged
   // synthetic operator. This is NOT a browser grant or a production transfer API.
   await f.db.exec('reset role;');
@@ -206,6 +210,7 @@ test('extended B2B nutrition rehearses both stores, frozen recipes and private p
   await deny(rpc('aura_nutrition_document_list',[org,client,'plan',null]));
   await deny(rpc('aura_nutrition_water_diary',[org,client,today,null]));
   assert.equal((await studentMeal(personalCommand(13007))).revision,1);
+  await deny(studentMeal(badMeal(13011)),'22023');
   const pupilMeals=(await f.db.query<{id:string}>('select id from public.nutrition_meals order by id')).rows;
   assert.equal(pupilMeals.length,1);
   assert.notEqual(pupilMeals[0].id,staffReceipt.mealId);
@@ -217,13 +222,30 @@ test('extended B2B nutrition rehearses both stores, frozen recipes and private p
   const received=await planRead();
   assert.equal(received.status,'available');assert.equal(received.revision,1);
   assert.deepEqual(received.body,privateBody);
+  const feedbackReceipt=await saveFeedback();
+  assert.equal(feedbackReceipt.planRevision,1);
+  assert.equal(feedbackReceipt.entryRevision,1);
+  assert.deepEqual(await saveFeedback(),{...feedbackReceipt,replayed:true});
   await login(8);await deny(planRead());
   await login(2);
   const staffMeals=(await f.db.query<{id:string}>('select id from public.nutrition_meals order by id')).rows;
   assert.deepEqual(staffMeals,[{id:staffReceipt.mealId}]);
   await deny(planRead());
   await deny(f.db.query('select * from app_private.nutrition_personal_plan_versions'));
+  await deny(saveFeedback());
+  await deny(f.db.query('select * from app_private.nutrition_personal_plan_entries'));
+  const withdrawal={...documentCommand(13012,'plan'),documentId:published.documentId,expectedRevision:published.revision,operation:'withdraw',body:null,reason:'Synthetic staff withdrawal'};
+  assert.equal((await save(withdrawal)).revision,3);
+  // Distinct stores: withdrawal of the staff document alone is NOT a recipient
+  // withdrawal. The explicit assisted fixture operation below is required.
+  await login(4);assert.equal((await planRead()).revision,1);assert.equal((await planRead()).status,'available');
   await f.db.exec('reset role;');
+  await f.db.query('insert into app_private.nutrition_personal_plan_versions(organization_id,client_id,personal_user_id,revision,status,body,source_label,reason) values($1,$2,$3,2,$4,null,$5,$6)',[org,client,student,'withdrawn','Synthetic reviewed reference','Synthetic explicit assisted withdrawal']);
+  await login(4);const removed=await planRead();assert.equal(removed.status,'withdrawn');assert.equal(removed.revision,2);assert.equal(removed.body,null);
+  await f.db.exec('reset role;');
+  const preserved=(await f.db.query<{status:string;body:unknown}>('select status,body from app_private.nutrition_personal_plan_versions where organization_id=$1 and client_id=$2 and personal_user_id=$3 order by revision',[org,client,student])).rows;
+  assert.deepEqual(preserved,[{status:'available',body:privateBody},{status:'withdrawn',body:null}]);
+  assert.equal((await f.db.query('select * from app_private.nutrition_personal_plan_entries where organization_id=$1 and client_id=$2 and personal_user_id=$3',[org,client,student])).rows.length,1);
   await f.db.query('update public.client_users set revoked_at=now() where organization_id=$1 and client_id=$2 and user_id=$3',[org,client,student]);
   await login(4);await deny(planRead());await deny(studentMeal(personalCommand(13008)));
   await f.db.exec('reset role;set role anon');
