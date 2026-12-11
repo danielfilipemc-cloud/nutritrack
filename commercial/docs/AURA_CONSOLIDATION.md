@@ -6,11 +6,11 @@ Codex verificou 67 pontas de PRs abertos na ancestralidade e 13 fora (80 observa
 ## Matriz de execução (não é aprovação de lançamento)
 | Ordem | Achados | Ação / condição de saída | Estado |
 |---|---|---|---|
-| A | CX-001 | Corrigir expressão parametrizada duplicada sem retirar asserções únicas. Suite, typecheck e restauro integrado verdes. | Correção registada; CI pendente |
-| A | CX-002 | Layout raiz puro; diagnóstico apenas no layout de privacidade do aluno. Guardas existentes, demo com flag ligada e sessão fictícia, nenhum pedido externo e estado intacto. | Correção e teste registados; CI pendente |
-| A | CX-004 | Fixar LF em SQL de review; manter blobs e hashes históricos. Confirmar guardas e suite Linux/Windows. | Atributo registado; validação pendente |
+| A | CX-001 | Corrigir expressão parametrizada duplicada sem retirar asserções únicas. Suite, typecheck e restauro integrado verdes. | CI Linux #1004 aprovada; Windows pendente |
+| A | CX-002 | Layout raiz puro; diagnóstico apenas no layout de privacidade do aluno. Guardas existentes, demo com flag ligada e sessão fictícia, nenhum pedido externo e estado intacto. | CI Linux #1004 aprovada |
+| A | CX-004 | Fixar LF em SQL de review; manter blobs e hashes históricos. Confirmar guardas e suite Linux/Windows. | Linux #1004 aprovado; Windows pendente |
 | A | CX-012 | Node fixo .nvmrc, concorrência 4; validação separada de advisories. | Alterações registadas; auditoria dependências ainda não autorizada |
-| A | CX-008 | Cifra/restauro no Windows: diagnosticar GPG e repetir Linux/Windows, sem relaxar integridade. | Pendente; não ocultar falha |
+| A | CX-008 | Cifra/restauro no Windows: diagnosticar GPG e repetir Linux/Windows, sem relaxar integridade. | Linux #1004 aprovado; Windows #1005 em validação |
 | B | CX-003,005,006 | Perfil B2B sintético único, treino e nutrição contrato primário, manifesto de instalação limpa e upgrade de fixture histórica; entrada coerente. | Bloqueado até A verde |
 | C | CX-007,015 | GoTrue/PostgREST/Mailpit locais, duas organizações, perfis, sessão, MFA, convites, recuperação, revogação, recibos e concorrência. | Pendente ambiente descartável |
 | D | CX-008,009 | Restauro completo, sessões anteriores recusadas e simulação circuito de privacidade. | Pendente |
@@ -20,3 +20,24 @@ Codex verificou 67 pontas de PRs abertos na ancestralidade e 13 fora (80 observa
 Primeira validação integrada exclusivamente sintética: proprietário/equipa, profissional/aluno, atribuição, treino, avaliações, plano alimentar e diário, revisão e revogação. Treino e nutrição são alvos da consolidação técnica, não autorização para prescrição nutricional por pessoa sem habilitação. Recovery/Today/360 e outras capacidades preservadas para validações posteriores por dependências; Connect, check-ins, compras, fotos, CRM/finanças/Analytics, retenção e observabilidade avançada não são requisitos do primeiro ensaio. Não eliminar módulos nem decidir lançamento nesta fase. Agentes de IA podem posteriormente testar perfis e percursos sintéticos; não são evidência humana/comercial.
 ## Limites e próximos critérios
 O diagnóstico continua restrito a loopback e opt-in, agora no subtree /aluno/privacidade em vez de toda a aplicação. O novo teste de demo não substitui a análise estrutural de imports existente. A única alteração de migrações é .gitattributes para review, não alteração dos SQL. Preservar todos os checksums históricos. Não fazer merge ou promoção de SQL antes da validação A. CI instala dependências necessárias normalmente, sem audit automático; job dependency-advisories separado, manual com opt-in audit_dependencies. Este job não foi executado e o estado de CVEs permanece desconhecido. A aprovação futura deve ser explícita; o workflow_dispatch só estará disponível quando o workflow estiver acessível conforme regras do GitHub. Não interpretar skip como aprovação. O ambiente local real ainda não foi provisionado; não reativar serviços para resolver isso. Nenhum dado real. Nenhum custo adicional.
+
+## Evidência de estabilização — 11/12/2026
+- SHA 3dc11d9aa229ce2339fd39c2889bd50bcbfeca8c, execução Actions 48679236728 (#1004): validate e local-browser concluídos com sucesso, dependency-advisories ignorado (não equivale a aprovação). Suite TAP 458/458, zero falhas, cancelados ou ignorados; check inclui lint, typecheck e build. Foi executado o ficheiro integrado anteriormente bloqueado.
+- Log do restauro integrado sintético: candidateSources=22, archiveBytes=5735994, tamperRejected=true, oldSessionsDenied=true, recordsVerified=true. Esta é prova de fixture, não restauro do fornecedor.
+- CX-008 portabilidade: commits 23bf2cb e 3dc11d9 preservam apenas variáveis de runtime permitidas na fixture e selecionam o Python por plataforma; não alteram o script operacional nem o algoritmo. Roundtrip Linux aprovado em #1004. Windows ainda não demonstrado.
+- c20ec781f763a949018d8c75884eea74cc287f9c acrescenta job windows-portability (Windows 2022, Python 3.13, Node .nvmrc, GPG do Git para Windows, 10 minutos, apenas repositório público). Testa backup, checksums históricos e dois testes SQL nutricionais. Execução 48756540239 (#1005) iniciada; não assinalar A verde até resultado do job Windows e restantes checks.
+## Preparação B — contrato de instalação e atualização (não executável)
+A seleção abaixo é uma hipótese de perímetro a confirmar através das dependências SQL e dos callers reais, não uma sequência autorizada para produção.
+1. Base: preservar os 19 SQL atuais e o ledger histórico. Não incluir automaticamente diretórios prepared/review no bundle nem modificar checksums antigos.
+2. Núcleo de sessão e nutrição pessoal: ordem observada nas fixtures personalFixture e participant-daily-session.test.ts:
+   - prepared/20261113225824_nutrition_personal_access.sql
+   - prepared/20261113225825_nutrition_personal_targets.sql
+   - prepared/20261114003207_nutrition_personal_export.sql
+   - prepared/20261114234627_nutrition_personal_plan_reference.sql
+   - prepared/20261115004835_nutrition_personal_plan_changes.sql
+   - prepared/20261115235255_private_participant_daily_session.sql
+   - prepared/20261116154212_participant_thirty_day_sessions.sql
+   Auditar a compatibilidade das tabelas Auth reais (a fixture cria/estende colunas sintéticas). Não transformar alterações sintéticas de auth em migrações de produção.
+3. Treino, recuperação, leituras conectadas e avaliações: primeira seleção candidata na ordem do manifesto review/aura-release-inventory.json: training-native-v1.sql, recovery-personal-v1.sql, student-training-recovery-rpc-v1.sql, student-connected-reads-v1.sql, professional-training-rpc-v1.sql, training-access-management-v1.sql, assessment-context-v1.sql, professional-assessment-rpc-v1.sql, student-goals-composition-sharing-v1.sql. Confirmar fecho de dependências e necessidade de cada fonte antes de promover. Restantes fontes e nutrição V2 preservadas, sem ativação automática. Não assumir que os nove ficheiros bastam.
+4. A entrada B2B deve suportar profissional e aluno sem forçar PRIVATE_PORTAL. Rever flags reais, login legado versus entrada protegida, callbacks e o preflight; não desativar MFA/CAPTCHA para passar testes. Perfil sintético separado de staging, demo e produção.
+5. Critérios de B: mapa origem/blob/checksum e assinaturas/grants; instalação vazia e upgrade de fixture histórica preenchida; repetição sem alteração; rejeição transacional de checksum incorreto e de pré-condição inválida; equivalência de catálogo e dados preservados; RLS/ACL de funções e tabelas; rollback ensaiado com escrita suspensa. GoTrue/PostgREST genuínos e revogação efetiva são gate C, não inferíveis de PGlite. Sem deploy, migração alojada ou segredos.
