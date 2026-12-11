@@ -12,6 +12,7 @@ import {documentCommand,planBody} from './native-document-fixture';
 import {waterCommand} from './native-water-fixture';
 import {personalCommand} from './nutrition-personal-fixture';
 import {businessToday} from '../lib/care';
+import {projectPublishedPlanForReview} from '../lib/nutrition-plan-handoff';
 
 const prepared=[
  ['20261113225824_nutrition_personal_access.sql','b94c7bcc78a4a55fe349e55cd0b662ff4471bdcc'],
@@ -189,7 +190,12 @@ test('extended B2B nutrition rehearses both stores, frozen recipes and private p
   assert.ok(portions.length>0);
   // Personal SQL accepts only manual portions; the exact published frozen items
   // can be projected without looking up mutable recipes. No private data flows back.
-  const privateBody={...frozen,meals:frozen.meals.map((m:any)=>({...m,primary:{source:'manual',items:m.primary.snapshot.items}}))};
+  const projection=projectPublishedPlanForReview({documentId:published.documentId,revision:published.revision,kind:'plan',status:'published',body:frozen},{documentId:published.documentId,revision:published.revision});
+  const privateBody=projection.body;
+  assert.deepEqual(privateBody.meals[0].primary.items,portions);
+  assert.equal(projection.recipeReferences.length,1);
+  assert.equal(projection.recipeReferences[0].recipeId,recipe.documentId);
+  assert.equal(projection.recipeReferences[0].revision,publishedRecipe.revision);
   await f.db.exec("insert into auth.mfa_factors(user_id,status,factor_type) values('"+id(2)+"','verified','totp'),('"+student+"','verified','totp'),('"+id(8)+"','verified','totp');");
   await f.db.exec("insert into auth.sessions(id,user_id,created_at,aal,factor_id) select ('00000000-0000-0000-0000-'||lpad((9000+case user_id when '"+id(2)+"' then 2 when '"+student+"' then 4 else 8 end)::text,12,'0'))::uuid,user_id,now(),'aal2',id from auth.mfa_factors;");
   await f.db.query('insert into public.client_users(organization_id,client_id,user_id) values($1,$2,$3),($1,$4,$5)',[org,client,student,id(101),id(8)]);
