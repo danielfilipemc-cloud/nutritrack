@@ -77,7 +77,9 @@ async function emptyBase(){
 async function catalog(db:PGlite){
  const relations=(await db.query("select n.nspname,c.relname,c.relkind,c.relrowsecurity,c.relacl::text acl from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname in ('public','app_private') and c.relkind in ('r','v','m','p') order by 1,2")).rows;
  const functions=(await db.query("select n.nspname,p.proname,pg_get_function_identity_arguments(p.oid) args,p.prosecdef,p.proconfig::text config,p.proacl::text acl,pg_get_functiondef(p.oid) definition from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname in ('public','app_private') and p.prokind='f' order by 1,2,3")).rows;
- return {relations,functions};
+ const policies=(await db.query("select schemaname,tablename,policyname,permissive,roles::text roles,cmd,qual,with_check from pg_policies where schemaname in ('public','app_private') order by 1,2,3")).rows;
+ const columns=(await db.query("select table_schema,table_name,column_name,ordinal_position,data_type,is_nullable,column_default from information_schema.columns where table_schema in ('public','app_private') order by 1,2,4")).rows;
+ return {relations,functions,policies,columns};
 }
 test('B2B rehearsal clean install and populated upgrade converge; repeat, rollback and ledger drift are safe',async()=>{
  const files=await sources();
