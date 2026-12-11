@@ -255,3 +255,95 @@ test('extended B2B nutrition rehearses both stores, frozen recipes and private p
   assert.equal((await entries(f.db)).length,20);
  }finally{await f.db.close();}
 });
+
+
+test('B2B nutrition offers enforce recipient consent, recent MFA, exact publication, replay and private revision protection',async()=>{
+ const files=await sources(true),f=await foundationFixture(),org=id(10),client=id(100),staff=id(2),student=id(4),other=id(8);
+ const offerPath='review/nutrition-plan-offer-v1.sql';
+ files.push(verifiedSource(offerPath,'041b948a62c3b1cfc192ae6e65698a2a03513911',await readFile(new URL('../supabase/'+offerPath,import.meta.url))));
+ const rpc=async(name:string,args:unknown[])=>(await f.db.query<{x:any}>('select '+name+'('+args.map((_,i)=>'$'+(i+1)).join(',')+') x',args)).rows[0].x;
+ const save=(c:unknown)=>rpc('aura_nutrition_document_save',[org,client,JSON.stringify(c)]);
+ const create=(doc:string,rev:number,req:number,recipient=student,actor=staff)=>rpc('aura_nutrition_offer_create_v1',[org,client,actor,recipient,doc,rev,id(req)]);
+ const read=(actor=student)=>rpc('aura_nutrition_offer_read_v1',[org,client,actor]);
+ const cancel=(offer:string,actor=staff)=>rpc('aura_nutrition_offer_cancel_v1',[org,client,actor,offer]);
+ const decide=(offer:{offerId:string;sourceHash:string},req:number,expected:number,op='accept',actor=student)=>rpc('aura_nutrition_offer_decide_v1',[org,client,actor,offer.offerId,id(req),op,expected,offer.sourceHash]);
+ const own=()=>rpc('aura_student_nutrition_plan_read',[org,client]);
+ const login=async(n:number,age=0)=>{
+  await f.asUser(n);
+  const claims={sub:id(n),session_id:id(9500+n),exp:Math.floor(Date.now()/1000)+900,aal:'aal2',amr:[{method:'totp',timestamp:Math.floor(Date.now()/1000)-age}]};
+  await f.db.query("select set_config('request.jwt.claims',$1,false)",[JSON.stringify(claims)]);
+ };
+ try{
+  await syntheticAuth(f.db);const baseline=await historical(f.db);await install(f.db,files,baseline);
+  assert.equal((await entries(f.db)).length,21);
+  await nutritionAccess(f);
+  const recipe=await save(documentCommand(15001));
+  const recipePub=await save({...documentCommand(15002),documentId:recipe.documentId,expectedRevision:1,operation:'publish',body:null,reason:'Synthetic recipe publication'});
+  const body=planBody();body.meals[0].primary={source:'recipe',recipeId:recipe.documentId,revision:recipePub.revision};
+  const draft=await save({...documentCommand(15003,'plan'),body});
+  const publish=async(expected:number,request:number)=>save({...documentCommand(request,'plan'),documentId:draft.documentId,expectedRevision:expected,operation:'publish',body:null,reason:'Synthetic publication'});
+  const revise=async(expected:number,request:number)=>save({...documentCommand(request,'plan'),documentId:draft.documentId,expectedRevision:expected,body:{...body,title:'Synthetic plan '+expected},reason:'Synthetic revision'});
+  const firstPub=await publish(1,15004);
+  await f.db.exec('reset role;');
+  for(const n of [2,4,8,7]){
+   await f.db.query("insert into auth.mfa_factors(user_id,status,factor_type) values($1,'verified','totp')",[id(n)]);
+   await f.db.query("insert into auth.sessions(id,user_id,created_at,aal,factor_id) select $1,user_id,now(),'aal2',id from auth.mfa_factors where user_id=$2",[id(9500+n),id(n)]);
+  }
+  await f.db.query('insert into public.client_users(organization_id,client_id,user_id) values($1,$2,$3),($1,$4,$5)',[org,client,student,id(101),other]);
+  await f.db.query('insert into app_private.organization_security(organization_id,require_sensitive_aal2,revision,updated_by) values($1,true,1,$2)',[org,id(1)]);
+  await login(2,3600);await deny(create(draft.documentId,firstPub.revision,15005));
+  await login(7);await deny(create(draft.documentId,firstPub.revision,15005,student,id(7)));
+  await login(2);await deny(create(draft.documentId,firstPub.revision,15005,other));
+  await deny(create(draft.documentId,firstPub.revision,15005,student,id(7)));
+  await deny(create(draft.documentId,1,15005),'PT409');
+  const offer=await create(draft.documentId,firstPub.revision,15005);
+  assert.deepEqual(await create(draft.documentId,firstPub.revision,15005),{...offer,replayed:true});
+  await deny(read(staff));await deny(f.db.query('select * from app_private.nutrition_plan_offer_receipts_v1'));
+  await login(8);await deny(read(other));await deny(decide({...offer,sourceHash:'0'.repeat(64)},15006,0,'accept',other));
+  await login(4);assert.equal((await own()).status,'none');
+  const preview=await read();assert.equal(preview.offerId,offer.offerId);assert.equal(preview.documentRevision,2);
+  assert.deepEqual(preview.personalBody,projectPublishedPlanForReview({documentId:draft.documentId,revision:2,kind:'plan',status:'published',body:preview.source},{documentId:draft.documentId,revision:2}).body);
+  await deny(decide({...preview,sourceHash:'0'.repeat(64)},15006,0),'PT409');
+  await deny(decide(preview,15006,1),'PT409');
+  await login(4,3600);await deny(decide(preview,15006,0));
+  await login(4);
+  const accepted=await decide(preview,15006,0);
+  assert.equal(accepted.personalRevision,1);assert.deepEqual(await decide(preview,15006,0),{...accepted,replayed:true});
+  assert.equal(await read(),null);assert.deepEqual((await own()).body,preview.personalBody);
+  await deny(decide(preview,15007,1),'PT409');
+  const withdrawn=await decide(preview,15008,1,'withdraw');
+  assert.equal(withdrawn.personalRevision,2);assert.equal((await own()).status,'withdrawn');
+  assert.deepEqual(await decide(preview,15008,1,'withdraw'),{...withdrawn,replayed:true});
+  await login(2);
+  assert.deepEqual(await cancel(offer.offerId),{offerId:offer.offerId,cancelled:true});
+  assert.deepEqual(await cancel(offer.offerId),{offerId:offer.offerId,cancelled:true});
+  const next=await revise(2,15009);const secondPub=await publish(next.revision,15010);
+  const second=await create(draft.documentId,secondPub.revision,15011);
+  await login(4);const preview2=await read();assert.equal(preview2.offerId,second.offerId);
+  await login(2);const edit=await revise(secondPub.revision,15012);const thirdPub=await publish(edit.revision,15013);
+  const third=await create(draft.documentId,thirdPub.revision,15014);
+  await login(4);await deny(decide(preview2,15015,2),'PT409');
+  const preview3=await read();assert.equal(preview3.offerId,third.offerId);
+  assert.equal((await decide(preview3,15016,2)).personalRevision,3);
+  const privateBody={...preview3.personalBody,title:'Synthetic private revision'};
+  assert.equal((await rpc('aura_student_nutrition_plan_change',[org,client,JSON.stringify({contractVersion:1,requestId:id(15017),expectedRevision:3,operation:'revise',body:privateBody,comment:'Synthetic private change'})])).planRevision,4);
+  await deny(decide(preview3,15018,4,'withdraw'),'PT409');
+  await login(2);await cancel(third.offerId);
+  await deny(own());await deny(f.db.query('select * from app_private.nutrition_plan_offer_receipts_v1'));
+  const later=await revise(thirdPub.revision,15019);const fourthPub=await publish(later.revision,15020);
+  const fourth=await create(draft.documentId,fourthPub.revision,15021);
+  await login(4);const preview4=await read();assert.equal(preview4.offerId,fourth.offerId);
+  assert.deepEqual((await own()).body,privateBody);
+  await login(2);await cancel(fourth.offerId);
+  await login(4);assert.equal(await read(),null);await deny(decide(preview4,15022,4),'PT409');
+  assert.deepEqual((await own()).body,privateBody);
+  await f.db.exec('reset role;');
+  await f.db.query('delete from auth.sessions where user_id=$1',[student]);
+  await login(4);await deny(read());await deny(decide(preview3,15016,2));
+  await f.db.exec('reset role;set role anon');await deny(read());await deny(decide(preview3,15016,2));
+  await f.db.exec('reset role;');
+  assert.deepEqual(await historical(f.db),baseline);
+  assert.equal((await f.db.query('select * from app_private.nutrition_plan_offer_receipts_v1')).rows.length,3);
+  assert.equal((await f.db.query('select * from app_private.nutrition_personal_plan_versions')).rows.length,4);
+ }finally{await f.db.close();}
+});
