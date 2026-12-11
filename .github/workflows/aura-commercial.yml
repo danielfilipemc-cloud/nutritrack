@@ -31,6 +31,42 @@ jobs:
       - run: npm ci --no-audit
       - run: npm run check
 
+  windows-portability:
+    # Standard public-repository runner only; do not introduce private-runner usage.
+    if: github.event.repository.private == false
+    runs-on: windows-2022
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: commercial
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: commercial/.nvmrc
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Locate Git for Windows GPG
+        shell: pwsh
+        run: |
+          $gitRoot = Split-Path (Split-Path (Get-Command git.exe).Source -Parent) -Parent
+          $gpgDir = Join-Path $gitRoot 'usr\bin'
+          if (-not (Test-Path (Join-Path $gpgDir 'gpg.exe'))) {
+            throw 'Git for Windows GPG is unavailable'
+          }
+          $gpgDir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+      - name: Check native toolchain
+        run: |
+          python --version
+          gpg --version
+          node --version
+      - run: npm ci --no-audit
+      - name: Verify native backup and migration portability
+        run: npx --no-install tsx --test --test-concurrency=1 tests/staging-backup.test.ts tests/migrations.test.ts tests/pilot-server-nutrition.test.ts tests/pilot-server-nutrition-documents.test.ts
+
   dependency-advisories:
     # Separate explicit consent gate; skipping this job is not advisory clearance.
     if: github.event_name == 'workflow_dispatch' && inputs.audit_dependencies == true
