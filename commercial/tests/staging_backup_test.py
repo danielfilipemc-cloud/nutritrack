@@ -17,7 +17,11 @@ spec.loader.exec_module(backup)
 
 
 def environment(tmp):
-    return {'GITHUB_ACTIONS': 'true', 'GITHUB_REPOSITORY': backup.REPOSITORY, 'GITHUB_REF': backup.BRANCH,
+    # Keep only OS runtime variables needed by native tools, never inherited credentials.
+    runtime = {k: v for k, v in os.environ.items() if k.upper() in {
+        'SYSTEMROOT', 'WINDIR', 'SYSTEMDRIVE', 'TEMP', 'TMP', 'COMSPEC',
+        'APPDATA', 'LOCALAPPDATA', 'USERPROFILE', 'HOME', 'PATHEXT'}}
+    return {**runtime, 'GITHUB_ACTIONS': 'true', 'GITHUB_REPOSITORY': backup.REPOSITORY, 'GITHUB_REF': backup.BRANCH,
             'GITHUB_EVENT_NAME': 'push', 'GITHUB_SHA': 'a' * 40, 'AURA_BACKUP_APPROVED_SHA': 'a' * 40,
             'AURA_STAGING_DB_PASSWORD': 'fictional-db-password', 'AURA_BACKUP_PASSPHRASE': 'fictional-test-key-' + 'x' * 40,
             'RUNNER_TEMP': tmp, 'PATH': os.environ['PATH']}
