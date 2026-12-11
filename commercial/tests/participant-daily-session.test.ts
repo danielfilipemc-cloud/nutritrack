@@ -907,3 +907,50 @@ test('Integrated release rehearsal: all 22 candidate SQL sources coexist; effect
   await f.db.exec('reset role;set role anon');for(const [name,args] of [...studentCalls,...managerCalls])await assert.rejects(rpc(name,args),name+' anonymous');await assert.rejects(rpc('aura_privacy_own_records_v1',[student]));await assert.rejects(cases());await assert.rejects(consent());await assert.rejects(preview());await assert.rejects(retentionRead());
  }finally{await f.db.close();}
 });
+
+
+test('minimal B2B review prefix installs atomically on populated synthetic baseline without enabling deferred modules',async()=>{
+ const {createHash}=await import('node:crypto');
+ const expected=['training-native-v1.sql','recovery-personal-v1.sql','student-training-recovery-rpc-v1.sql','student-connected-reads-v1.sql','professional-training-rpc-v1.sql','training-access-management-v1.sql','assessment-context-v1.sql','professional-assessment-rpc-v1.sql','student-goals-composition-sharing-v1.sql'];
+ const inventory=JSON.parse(await readFile(new URL('../docs/review/aura-release-inventory.json',import.meta.url),'utf8')) as {scope:string;sources:{file:string;blobSha:string}[]};
+ assert.equal(inventory.scope,'disposable-review-only');
+ const sources=inventory.sources.slice(0,expected.length);
+ assert.deepEqual(sources.map(s=>s.file),expected);
+ const sql=(await Promise.all(sources.map(async s=>{
+  const bytes=await readFile(new URL('../supabase/review/'+s.file,import.meta.url));
+  assert.equal(createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex'),s.blobSha,s.file);
+  return bytes.toString('utf8');
+ }))).join('\n');
+ const f=await fixture(),org=id(10),client=id(100),student=id(4);
+ const reset=()=>f.db.exec("reset role;select set_config('request.jwt.claim.sub','',false);select set_config('request.jwt.claims','{}',false);");
+ const ledger=async()=>(await f.db.query('select name,checksum from app_private.aura_migrations order by name')).rows;
+ const tables=async()=>(await f.db.query<{name:string}>("select relname name from pg_class where relnamespace='app_private'::regnamespace and relkind='r' order by relname")).rows.map(r=>r.name);
+ try{
+  await login(f,4,0);
+  const beforePlan=(await call(f,'aura_student_nutrition_plan_read')).rows;
+  assert.equal(beforePlan.length,1);
+  await reset();
+  const baselineLedger=await ledger(),baselineTables=await tables();
+  assert.equal(baselineLedger.length,19);
+  assert.ok(!baselineTables.includes('training_heads_v1'));
+  // Force a late failure after applying the prefix: PostgreSQL must roll back all DDL.
+  await assert.rejects(f.db.exec('begin;\n'+sql+'\nselect 1/0;\ncommit;'),/division by zero/);
+  await f.db.exec('rollback;');
+  assert.deepEqual(await tables(),baselineTables);
+  assert.deepEqual(await ledger(),baselineLedger);
+  // A separate successful rehearsal, still only in this ephemeral fixture.
+  await f.db.exec('begin;\n'+sql+'\ncommit;');
+  const installed=await tables();
+  assert.ok(installed.includes('training_heads_v1'));
+  assert.ok(installed.includes('assessment_context_versions_v1'));
+  for(const name of ['progress_photos_v1','connect_threads_v1','business_services_v1','finance_entries_v1','crm_leads_v1','privacy_cases_v1'])assert.ok(!installed.includes(name),name);
+  assert.deepEqual(await ledger(),baselineLedger); // no promotion into the historical ledger
+  await login(f,4,0);
+  assert.deepEqual((await call(f,'aura_student_nutrition_plan_read')).rows,beforePlan);
+  const plans=()=>f.db.query('select aura_student_training_plans_v1($1,$2,$3)',[org,client,student]);
+  await plans();
+  await assert.rejects(f.db.query('select * from app_private.training_heads_v1'));
+  await login(f,8,0);await assert.rejects(plans());
+  await f.db.exec('reset role;set role anon');await assert.rejects(plans());
+ }finally{await f.db.close();}
+});
