@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp,mkdir,writeFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {checkPublicEnvironment,inspectPublicAsset,inspectBuild,privilegedMaterial} from '../scripts/infrastructure-preflight';
+import {checkPublicEnvironment,inspectPublicAsset,inspectBuild,privilegedMaterial,b2bRehearsalOrigin,b2bRehearsalFlags} from '../scripts/infrastructure-preflight';
 const staging='vgbwmamntjmhzrpvhxzb',url='https://'+staging+'.supabase.co';
 const publicKey='sb_publishable_fixture_only';
 const encoded=(x:unknown)=>Buffer.from(JSON.stringify(x)).toString('base64url');
@@ -38,4 +38,30 @@ test('Bounded build inspection scans public chunks, HTML and RSC, not server imp
   await rm(join(root,'.next/static/chunks/main.js'));assert.ok((await inspectBuild(root,pilot)).findings.some(x=>x.code==='STAGING_REFERENCE_NOT_FOUND'));
   await rm(join(root,'.next/static'),{recursive:true});await assert.rejects(inspectBuild(root,pilot),/BUILD_ARTIFACTS_MISSING/);
  }finally{await rm(root,{recursive:true,force:true});}
+});
+
+
+test('B2B rehearsal build is explicitly local and rejects missing or out-of-scope capabilities',()=>{
+ const env:Record<string,string|undefined>={
+  NEXT_PUBLIC_SUPABASE_URL:b2bRehearsalOrigin,
+  NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:publicKey,
+  AURA_RELEASE_PROFILE:'b2b-rehearsal',
+  AURA_LOCAL_AUTH_CONFIRM:'aura-foundations-local',
+  ...Object.fromEntries(b2bRehearsalFlags.map(name=>[name,'1']))
+ };
+ assert.deepEqual(checkPublicEnvironment(env),[]);
+ for(const flag of b2bRehearsalFlags)assert.ok(checkPublicEnvironment({...env,[flag]:'0'}).some(x=>x.code==='B2B_REHEARSAL_REQUIRED_FLAGS'));
+ for(const flag of ['NEXT_PUBLIC_AURA_PRIVATE_PORTAL','NEXT_PUBLIC_AURA_NATIVE_NUTRITION','NEXT_PUBLIC_AURA_PROGRESS','NEXT_PUBLIC_AURA_CONNECT','NEXT_PUBLIC_AURA_CHECKIN','NEXT_PUBLIC_AURA_SHOPPING','NEXT_PUBLIC_AURA_BUSINESS_MANAGEMENT','NEXT_PUBLIC_AURA_PROFESSIONAL_360','NEXT_PUBLIC_AURA_OBSERVABILITY','NEXT_PUBLIC_AURA_TURNSTILE','NEXT_PUBLIC_AURA_FUTURE_UNKNOWN']){
+  assert.ok(checkPublicEnvironment({...env,[flag]:'1'}).some(x=>x.code==='B2B_REHEARSAL_UNREVIEWED_FLAG'),flag);
+  assert.deepEqual(checkPublicEnvironment({...env,[flag]:'0'}),[]);
+ }
+ for(const target of [url,'http://127.0.0.1:54321','http://localhost:57321','http://127.0.0.1:57321/rest/v1']){
+  assert.ok(checkPublicEnvironment({...env,NEXT_PUBLIC_SUPABASE_URL:target}).some(x=>x.code==='B2B_REHEARSAL_TARGET_MISMATCH'));
+ }
+ assert.ok(checkPublicEnvironment({...env,AURA_LOCAL_AUTH_CONFIRM:undefined}).some(x=>x.code==='B2B_REHEARSAL_CONFIRMATION_MISSING'));
+ for(const patch of [{AURA_E2E_LIVE:'1'},{AURA_AUDIT_CLOUD_CONFIRM:'yes'},{AURA_PILOT_REVIEW_CONFIRM:staging},{AURA_STAGING_URL:url}]){
+  assert.ok(checkPublicEnvironment({...env,...patch}).some(x=>x.code==='B2B_REHEARSAL_CLOUD_CONTEXT'));
+ }
+ assert.ok(checkPublicEnvironment({...env,NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:jwt('service_role')}).length);
+ assert.deepEqual(checkPublicEnvironment(pilot),[]);
 });
