@@ -7,6 +7,11 @@ import {createHash} from 'node:crypto';
 import {PGlite} from '@electric-sql/pglite';
 import {migrationBundle} from '../scripts/migration-bundle';
 import {foundationFixture,id} from './foundation-fixture';
+import {nutritionAccess,deny} from './nutrition-db-fixture';
+import {documentCommand,planBody} from './native-document-fixture';
+import {waterCommand} from './native-water-fixture';
+import {personalCommand} from './nutrition-personal-fixture';
+import {businessToday} from '../lib/care';
 
 const prepared=[
  ['20261113225824_nutrition_personal_access.sql','b94c7bcc78a4a55fe349e55cd0b662ff4471bdcc'],
@@ -16,6 +21,14 @@ const prepared=[
  ['20261115004835_nutrition_personal_plan_changes.sql','cc95c27a7abc24168875d79e4bd2660bf62dcf61'],
  ['20261115235255_private_participant_daily_session.sql','cee2fdc7e605a84ca57e202627167d8227b2a896'],
  ['20261116154212_participant_thirty_day_sessions.sql','6df3ff040347872b6741d44ba2dc4c3391c6127d'],
+] as const;
+const professionalNutrition=[
+ ['prepared/20261028140720_nutrition_water_native.sql','5cf43c81b1ef37f4c2d9dd314399ab20004a547e'],
+ ['prepared/20261028160819_nutrition_documents_native.sql','8cb9a2eede38f1d741fcff327ceb1ea0c28de8d1'],
+] as const;
+const nutritionGuards=[
+ ['review/nutrition-new-meal-mass.sql','6145534693dba8b6cb3973cbbc3104129d852b21'],
+ ['review/nutrition-new-document-mass.sql','fb7f11cae8057761154e3ce1f8bdb440b9d85fab'],
 ] as const;
 const review=['training-native-v1.sql','recovery-personal-v1.sql','student-training-recovery-rpc-v1.sql','student-connected-reads-v1.sql','professional-training-rpc-v1.sql','training-access-management-v1.sql','assessment-context-v1.sql','professional-assessment-rpc-v1.sql','student-goals-composition-sharing-v1.sql'];
 const ledger='app_private.aura_b2b_rehearsal_migrations';
@@ -28,13 +41,17 @@ function verifiedSource(name:string,blobSha:string,bytes:Buffer):Source{
  assert.ok(!bytes.includes(13),name+' canonical LF');
  return {name,blobSha,checksum:sha256(bytes),sql:bytes.toString('utf8')};
 }
-async function sources(){
+async function sources(withProfessionalNutrition=false){
  const inventory=JSON.parse(await readFile(new URL('../docs/review/aura-release-inventory.json',import.meta.url),'utf8')) as {version:number;scope:string;sources:{file:string;blobSha:string}[]};
  assert.equal(inventory.version,1);assert.equal(inventory.scope,'disposable-review-only');
  const prefix=inventory.sources.slice(0,review.length);
  assert.deepEqual(prefix.map(s=>s.file),review);
  const manifest=[...prepared.map(([file,blobSha])=>({name:'prepared/'+file,blobSha})),...prefix.map(s=>({name:'review/'+s.file,blobSha:s.blobSha}))];
- assert.equal(new Set(manifest.map(s=>s.name)).size,16);
+ if(withProfessionalNutrition){
+  manifest.unshift(...professionalNutrition.map(([name,blobSha])=>({name,blobSha})));
+  manifest.push(...nutritionGuards.map(([name,blobSha])=>({name,blobSha})));
+ }
+ assert.equal(new Set(manifest.map(s=>s.name)).size,withProfessionalNutrition?20:16);
  return Promise.all(manifest.map(async s=>verifiedSource(s.name,s.blobSha,await readFile(new URL('../supabase/'+s.name,import.meta.url)))));
 }
 const historical=async(db:PGlite)=>(await db.query<{name:string;checksum:string}>('select name,checksum from app_private.aura_migrations order by name')).rows;
@@ -43,7 +60,7 @@ const expectedEntries=(files:Source[]):Entry[]=>files.map((s,i)=>({position:i+1,
 async function syntheticAuth(db:PGlite){
  await db.exec("create table auth.sessions(id uuid primary key,user_id uuid,not_after timestamptz,created_at timestamptz,aal text,factor_id uuid);create table auth.mfa_factors(user_id uuid,status text,factor_type text,id uuid default gen_random_uuid());alter table auth.users add column banned_until timestamptz;");
 }
-// The only accepted rehearsal states are zero or all 16 entries. No partial
+// The only accepted rehearsal states are zero or the full selected manifest. No partial
 // replay, no repair of checksums, and no touching app_private.aura_migrations.
 async function install(db:PGlite,files:Source[],baseline:Awaited<ReturnType<typeof historical>>){
  const expected=expectedEntries(files);
@@ -127,4 +144,86 @@ test('B2B rehearsal clean install and populated upgrade converge; repeat, rollba
    assert.equal((await f.db.query('select id from public.clients where id=$1',[id(100)])).rows.length,1);
   }finally{await f.db.close();}
  }finally{await clean.close();}
+});
+
+
+test('extended B2B nutrition rehearses both stores, frozen recipes and private plan handoff without widening grants',async()=>{
+ const files=await sources(true),f=await foundationFixture(),org=id(10),client=id(100),student=id(4),today=businessToday();
+ const rpc=async(name:string,args:unknown[]) => (await f.db.query<{x:any}>('select '+name+'('+args.map((_,i)=>'$'+(i+1)).join(',')+') x',args)).rows[0].x;
+ const save=(c:unknown)=>rpc('aura_nutrition_document_save',[org,client,JSON.stringify(c)]);
+ const planRead=()=>rpc('aura_student_nutrition_plan_read',[org,client]);
+ const studentMeal=(c:unknown)=>rpc('aura_student_nutrition_meal_save',[org,client,JSON.stringify(c)]);
+ const staffMeal=(c:unknown)=>rpc('aura_nutrition_meal_save',[org,client,JSON.stringify(c)]);
+ const login=async(n:number)=>{
+  await f.asUser(n);
+  const claims={sub:id(n),session_id:id(9000+n),exp:Math.floor(Date.now()/1000)+900,aal:'aal2',amr:[{method:'totp',timestamp:Math.floor(Date.now()/1000)}]};
+  await f.db.query("select set_config('request.jwt.claims',$1,false)",[JSON.stringify(claims)]);
+ };
+ try{
+  await syntheticAuth(f.db);
+  const baseline=await historical(f.db);
+  await install(f.db,files,baseline);
+  assert.equal((await entries(f.db)).length,20);
+  await nutritionAccess(f);
+  // Preserve the professional contract: recipe publication, frozen plan and water.
+  const recipe=await save(documentCommand(13001));
+  const recipePublish={...documentCommand(13002),documentId:recipe.documentId,expectedRevision:recipe.revision,operation:'publish',body:null,reason:'Synthetic recipe publication'};
+  const publishedRecipe=await save(recipePublish);
+  assert.equal(publishedRecipe.revision,2);
+  const body=planBody();
+  body.meals[0].primary={source:'recipe',recipeId:recipe.documentId,revision:publishedRecipe.revision};
+  const draft=await save({...documentCommand(13003,'plan'),body});
+  const publication={...documentCommand(13004,'plan'),documentId:draft.documentId,expectedRevision:draft.revision,operation:'publish',body:null,reason:'Synthetic plan publication'};
+  const published=await save(publication);
+  assert.equal(published.revision,2);
+  assert.deepEqual(await save(publication),{...published,replayed:true});
+  assert.equal((await rpc('aura_nutrition_water_save',[org,client,JSON.stringify(waterCommand(13005))])).revision,1);
+  const staffReceipt=await staffMeal(personalCommand(13006));
+  assert.equal(staffReceipt.revision,1);
+  // Read only the currently published, exact scope/revision as a privileged
+  // synthetic operator. This is NOT a browser grant or a production transfer API.
+  await f.db.exec('reset role;');
+  const frozen=(await f.db.query<{body:any}>("select v.body from public.nutrition_documents h join public.nutrition_document_versions v on v.document_id=h.id and v.revision=h.published_revision where h.id=$1 and h.organization_id=$2 and h.client_id=$3 and h.kind='plan' and v.status='published' and v.revision=$4",[published.documentId,org,client,published.revision])).rows[0].body;
+  assert.equal(frozen.meals[0].primary.source,'recipe');
+  const portions=frozen.meals[0].primary.snapshot.items;
+  assert.ok(portions.length>0);
+  // Personal SQL accepts only manual portions; the exact published frozen items
+  // can be projected without looking up mutable recipes. No private data flows back.
+  const privateBody={...frozen,meals:frozen.meals.map((m:any)=>({...m,primary:{source:'manual',items:m.primary.snapshot.items}}))};
+  await f.db.exec("insert into auth.mfa_factors(user_id,status,factor_type) values('"+id(2)+"','verified','totp'),('"+student+"','verified','totp'),('"+id(8)+"','verified','totp');");
+  await f.db.exec("insert into auth.sessions(id,user_id,created_at,aal,factor_id) select ('00000000-0000-0000-0000-'||lpad((9000+case user_id when '"+id(2)+"' then 2 when '"+student+"' then 4 else 8 end)::text,12,'0'))::uuid,user_id,now(),'aal2',id from auth.mfa_factors;");
+  await f.db.query('insert into public.client_users(organization_id,client_id,user_id) values($1,$2,$3),($1,$4,$5)',[org,client,student,id(101),id(8)]);
+  await f.db.query('insert into app_private.organization_security(organization_id,require_sensitive_aal2,revision,updated_by) values($1,true,1,$2)',[org,id(1)]);
+  await login(4);
+  // A staff publication alone must not silently expose the document to a pupil.
+  assert.equal((await planRead()).status,'none');
+  await deny(rpc('aura_nutrition_document_list',[org,client,'plan',null]));
+  await deny(rpc('aura_nutrition_water_diary',[org,client,today,null]));
+  assert.equal((await studentMeal(personalCommand(13007))).revision,1);
+  const pupilMeals=(await f.db.query<{id:string}>('select id from public.nutrition_meals order by id')).rows;
+  assert.equal(pupilMeals.length,1);
+  assert.notEqual(pupilMeals[0].id,staffReceipt.mealId);
+  await deny(f.db.query('select * from app_private.nutrition_personal_plan_versions'));
+  await f.db.exec('reset role;');
+  const transfer=()=>f.db.query('insert into app_private.nutrition_personal_plan_versions(organization_id,client_id,personal_user_id,revision,status,body,source_label,reason) values($1,$2,$3,1,$4,$5::jsonb,$6,$7)',[org,client,student,'available',JSON.stringify(privateBody),'Synthetic reviewed reference','Synthetic explicit assisted handoff']);
+  await transfer();
+  await login(4);
+  const received=await planRead();
+  assert.equal(received.status,'available');assert.equal(received.revision,1);
+  assert.deepEqual(received.body,privateBody);
+  await login(8);await deny(planRead());
+  await login(2);
+  const staffMeals=(await f.db.query<{id:string}>('select id from public.nutrition_meals order by id')).rows;
+  assert.deepEqual(staffMeals,[{id:staffReceipt.mealId}]);
+  await deny(planRead());
+  await deny(f.db.query('select * from app_private.nutrition_personal_plan_versions'));
+  await f.db.exec('reset role;');
+  await f.db.query('update public.client_users set revoked_at=now() where organization_id=$1 and client_id=$2 and user_id=$3',[org,client,student]);
+  await login(4);await deny(planRead());await deny(studentMeal(personalCommand(13008)));
+  await f.db.exec('reset role;set role anon');
+  await deny(planRead());await deny(rpc('aura_nutrition_document_list',[org,client,'plan',null]));
+  await f.db.exec('reset role');
+  assert.deepEqual(await historical(f.db),baseline);
+  assert.equal((await entries(f.db)).length,20);
+ }finally{await f.db.close();}
 });
