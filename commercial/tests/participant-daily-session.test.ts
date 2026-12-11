@@ -871,13 +871,7 @@ test('Integrated release rehearsal: all 22 candidate SQL sources coexist; effect
   const damaged=backup.bytes.slice();damaged[0]^=1;await assert.rejects(restoreLocalDevelopment(damaged,backup.manifest),/integrity/);
   const restoreStarted=performance.now(),restored=await restoreLocalDevelopment(backup.bytes,backup.manifest);
   try{
-   const restoredRpc=async(name:string,args:unknown[])=>(await restored.query<{x:unknown}>('select '+name+'('+args.map((_,i)=>'
-  await login(f,4,0);for(const [name,args] of studentCalls)await assert.rejects(rpc(name,args),name+' revoked session');await assert.rejects(rpc('aura_privacy_own_records_v1',[student]));await assert.rejects(cases());
-  await login(f,1,0);for(const [name,args] of managerCalls)await assert.rejects(rpc(name,args),name+' revoked session');
-  await f.db.exec('reset role;set role anon');for(const [name,args] of [...studentCalls,...managerCalls])await assert.rejects(rpc(name,args),name+' anonymous');await assert.rejects(rpc('aura_privacy_own_records_v1',[student]));await assert.rejects(cases());await assert.rejects(consent());await assert.rejects(preview());await assert.rejects(retentionRead());
- }finally{await f.db.close();}
-});
-+(i+1)).join(',')+') x',args)).rows[0].x;
+   const restoredRpc=async(name:string,args:unknown[])=>(await restored.query<{x:unknown}>('select '+name+'('+args.map((_,i)=>'$'+(i+1)).join(',')+') x',args)).rows[0].x;
    const restoredLogin=async(n:number,sid:string)=>{
     const actor=id(n),claims={sub:actor,session_id:sid,exp:Math.floor(Date.now()/1000)+900,aal:'aal2',amr:[{method:'totp',timestamp:Math.floor(Date.now()/1000)}]};
     await restored.exec('reset role;set role authenticated;');
