@@ -40,3 +40,30 @@ create function public.aura_nutrition_offer_staff_list_v1(p_org uuid,p_client uu
 returns jsonb language sql security invoker set search_path='' as $fn$select app_private.nutrition_offer_staff_list_v1(p_org,p_client,p_actor,p_after);$fn$;
 revoke all on function app_private.nutrition_offer_recipients_v1(uuid,uuid,uuid),public.aura_nutrition_offer_recipients_v1(uuid,uuid,uuid),app_private.nutrition_offer_staff_list_v1(uuid,uuid,uuid,uuid),public.aura_nutrition_offer_staff_list_v1(uuid,uuid,uuid,uuid) from public,anon,authenticated;
 grant execute on function app_private.nutrition_offer_recipients_v1(uuid,uuid,uuid),public.aura_nutrition_offer_recipients_v1(uuid,uuid,uuid),app_private.nutrition_offer_staff_list_v1(uuid,uuid,uuid,uuid),public.aura_nutrition_offer_staff_list_v1(uuid,uuid,uuid,uuid) to authenticated;
+
+-- Read-only recovery after a lost network acknowledgement. Not a new write.
+create function app_private.nutrition_offer_request_status_v1(p_org uuid,p_client uuid,p_actor uuid,p_request uuid)
+returns jsonb language plpgsql security definer set search_path='' as $fn$
+declare a uuid:=app_private.nutrition_offer_actor_v1(p_org,p_client,p_actor,true);result jsonb;
+begin
+ select jsonb_build_object('offerId',o.id,'recipientId',o.recipient,'documentId',o.document_id,'documentRevision',o.document_revision)
+ into result from app_private.nutrition_plan_offers_v1 o where o.organization_id=p_org and o.client_id=p_client and o.actor=a and o.request_id=p_request;
+ return result;
+end;$fn$;
+create function app_private.nutrition_offer_decision_status_v1(p_org uuid,p_client uuid,p_actor uuid,p_request uuid)
+returns jsonb language plpgsql security definer set search_path='' as $fn$
+declare a uuid:=app_private.nutrition_offer_actor_v1(p_org,p_client,p_actor,false);result jsonb;
+begin
+ select jsonb_build_object('offerId',r.offer_id,'operation',r.operation,'personalRevision',r.personal_revision,'expectedRevision',r.expected_revision)
+ into result from app_private.nutrition_plan_offer_receipts_v1 r
+ join app_private.nutrition_plan_offers_v1 o on o.id=r.offer_id and o.organization_id=r.organization_id and o.client_id=r.client_id and o.recipient=r.recipient
+ join public.client_users l on l.organization_id=o.organization_id and l.client_id=o.client_id and l.user_id=o.recipient and l.linked_at=o.linked_at and l.revoked_at is null
+ where r.organization_id=p_org and r.client_id=p_client and r.recipient=a and r.request_id=p_request;
+ return result;
+end;$fn$;
+create function public.aura_nutrition_offer_request_status_v1(p_org uuid,p_client uuid,p_actor uuid,p_request uuid)
+returns jsonb language sql security invoker set search_path='' as $fn$select app_private.nutrition_offer_request_status_v1(p_org,p_client,p_actor,p_request);$fn$;
+create function public.aura_nutrition_offer_decision_status_v1(p_org uuid,p_client uuid,p_actor uuid,p_request uuid)
+returns jsonb language sql security invoker set search_path='' as $fn$select app_private.nutrition_offer_decision_status_v1(p_org,p_client,p_actor,p_request);$fn$;
+revoke all on function app_private.nutrition_offer_request_status_v1(uuid,uuid,uuid,uuid),public.aura_nutrition_offer_request_status_v1(uuid,uuid,uuid,uuid),app_private.nutrition_offer_decision_status_v1(uuid,uuid,uuid,uuid),public.aura_nutrition_offer_decision_status_v1(uuid,uuid,uuid,uuid) from public,anon,authenticated;
+grant execute on function app_private.nutrition_offer_request_status_v1(uuid,uuid,uuid,uuid),public.aura_nutrition_offer_request_status_v1(uuid,uuid,uuid,uuid),app_private.nutrition_offer_decision_status_v1(uuid,uuid,uuid,uuid),public.aura_nutrition_offer_decision_status_v1(uuid,uuid,uuid,uuid) to authenticated;
