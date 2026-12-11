@@ -1,0 +1,97 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createNutritionPlanOfferPort} from '../lib/nutrition-plan-offer';
+import {NutritionPersistenceError,type NutritionRpcClient} from '../lib/nutrition-persistence';
+import {id} from './foundation-fixture';
+import {planBody,recipeBody} from './native-document-fixture';
+import {projectPublishedPlanForReview} from '../lib/nutrition-plan-handoff';
+
+const scope={organizationId:id(10),clientId:id(100),userId:id(4)};
+const actor={...scope,userId:id(2)},offerId=id(16001),documentId=id(16002),sourceHash='a'.repeat(64),requestId=id(16003);
+const base={offerId,documentId,documentRevision:2,sourceHash};
+const plan=planBody();
+const source={...plan,meals:[{...plan.meals[0],primary:{source:'recipe',recipeId:id(16004),revision:2,snapshot:recipeBody()}}]};
+const projection=projectPublishedPlanForReview({documentId,revision:2,kind:'plan',status:'published',body:source},{documentId,revision:2});
+const preview={...base,source,personalBody:projection.body};
+const decision={offerId,requestId,sourceHash,expectedRevision:0,operation:'accept' as const};
+const kind=(v:string)=>(error:unknown)=>error instanceof NutritionPersistenceError&&error.kind===v;
+test('offer transport binds actor and scope, verifies both plan projections and checks decision receipt',async()=>{
+ const calls:{name:string;args:Record<string,unknown>}[]=[];
+ let reply:unknown=preview;
+ const client:NutritionRpcClient={rpc(name,args){calls.push({name,args});return {abortSignal:async()=>({data:reply,error:null})};}};
+ const student=createNutritionPlanOfferPort(client,scope,'student');
+ const pending=await student.pending();
+ assert.deepEqual(pending?.personalBody,projection.body);
+ assert.deepEqual(pending?.projected.recipeReferences,projection.recipeReferences);
+ assert.deepEqual(calls[0],{name:'aura_nutrition_offer_read_v1',args:{p_org:scope.organizationId,p_client:scope.clientId,p_actor:scope.userId}});
+ reply={...base,source,acceptedRevision:1,isCurrent:true,sourceAvailable:false};
+ assert.equal((await student.accepted())?.sourceAvailable,false);
+ reply={offerId,operation:'accept',personalRevision:1,replayed:false};
+ assert.deepEqual(await student.decide(decision),reply);
+ assert.deepEqual(calls.at(-1)?.args,{p_org:scope.organizationId,p_client:scope.clientId,p_actor:scope.userId,p_offer:offerId,p_request:requestId,p_operation:'accept',p_expected:0,p_source_hash:sourceHash});
+ reply={offerId,operation:'accept',personalRevision:1,replayed:true};assert.equal((await student.decide(decision)).replayed,true);
+ const staff=createNutritionPlanOfferPort(client,actor,'staff');
+ reply={offerId,replayed:false};assert.deepEqual(await staff.offer({recipientId:scope.userId,linkedAt:'2026-01-01T00:00:00Z',documentId,documentRevision:2,requestId}),reply);
+ assert.equal(calls.at(-1)?.args.p_actor,actor.userId);
+ assert.equal(calls.at(-1)?.args.p_linked_at,'2026-01-01T00:00:00Z');
+ reply={offerId,cancelled:true};assert.deepEqual(await staff.cancel(offerId),reply);
+ const count=calls.length;
+ await assert.rejects(staff.pending(),kind('denied'));
+ await assert.rejects(student.cancel(offerId),kind('denied'));
+ assert.equal(calls.length,count);
+});
+test('offer transport fails closed on malformed preview, wrong receipt, denied scope and lost acknowledgement',async()=>{
+ let reply:unknown=preview,error:{code:string}|null=null,calls=0;
+ const client:NutritionRpcClient={rpc(){calls++;return {abortSignal:async()=>({data:reply,error})};}};
+ const student=createNutritionPlanOfferPort(client,scope,'student');
+ for(const bad of [{...preview,sourceHash:'bad'},{...preview,personalBody:{...projection.body,title:'Different plan'}},{...preview,extra:'private'},{...preview,documentRevision:0}]){
+  reply=bad;await assert.rejects(student.pending(),kind('invalid-response'));
+ }
+ reply={offerId:id(16009),operation:'accept',personalRevision:1,replayed:false};await assert.rejects(student.decide(decision),kind('uncertain'));
+ reply={offerId,operation:'accept',personalRevision:2,replayed:false};await assert.rejects(student.decide(decision),kind('uncertain'));
+ error={code:'PT409'};await assert.rejects(student.decide(decision),kind('conflict'));
+ error={code:'42501'};await assert.rejects(student.pending(),kind('denied'));
+ error={code:'PGRST202'};await assert.rejects(student.pending(),kind('unavailable'));
+ const count=calls;await assert.rejects(student.decide({...decision,sourceHash:'invalid'}),TypeError);assert.equal(calls,count);
+ student.dispose();await assert.rejects(student.pending(),kind('stale'));assert.equal(calls,count);
+ const lost:NutritionRpcClient={rpc(){return {abortSignal:async()=>{throw Error('lost acknowledgement');}};}};
+ await assert.rejects(createNutritionPlanOfferPort(lost,scope,'student').decide(decision),kind('uncertain'));
+});
+
+
+test('staff discovery verifies minimal projections, ordering and cursor and never accepts student fields',async()=>{
+ const linkedAt='2026-01-01T00:00:00Z',recipient={recipientId:scope.userId,emailHint:'s***@e***',linkedAt};
+ const row={offerId,recipientId:scope.userId,documentId,documentRevision:2,requestId,createdAt:linkedAt,cancelled:false,sourceAvailable:true};
+ let reply:unknown={recipients:[recipient]};let calls=0;
+ const client:NutritionRpcClient={rpc(){calls++;return {abortSignal:async()=>({data:reply,error:null})};}};
+ const staff=createNutritionPlanOfferPort(client,actor,'staff');
+ assert.deepEqual(await staff.recipients(),[recipient]);
+ for(const bad of [{...recipient,emailHint:'student@example.invalid'},{...recipient,recipientId:actor.userId},{...recipient,linkedAt:'bad'},{...recipient,feedback:'private'}]){
+  reply={recipients:[bad]};await assert.rejects(staff.recipients(),kind('invalid-response'));
+ }
+ reply={recipients:[recipient,recipient]};await assert.rejects(staff.recipients(),kind('invalid-response'));
+ reply={offers:[row],nextCursor:null};assert.deepEqual(await staff.staffOffers(),reply);
+ for(const bad of [{...row,accepted:true},{...row,personalRevision:1},{...row,cancelled:'false'}]){
+  reply={offers:[bad],nextCursor:null};await assert.rejects(staff.staffOffers(),kind('invalid-response'));
+ }
+ reply={offers:[row],nextCursor:offerId};await assert.rejects(staff.staffOffers(),kind('invalid-response'));
+ reply={offers:[row],nextCursor:null};await assert.rejects(staff.staffOffers(offerId),kind('invalid-response'));
+ const count=calls;const student=createNutritionPlanOfferPort(client,scope,'student');
+ await assert.rejects(student.recipients(),kind('denied'));await assert.rejects(student.staffOffers(),kind('denied'));
+ assert.equal(calls,count);
+});
+
+
+test('read-only receipt recovery is scoped, validates the exact revision and never retries a write',async()=>{
+ let reply:unknown=null;const calls:{name:string;args:Record<string,unknown>}[]=[];
+ const client:NutritionRpcClient={rpc(name,args){calls.push({name,args});return {abortSignal:async()=>({data:reply,error:null})};}};
+ const staff=createNutritionPlanOfferPort(client,actor,'staff'),student=createNutritionPlanOfferPort(client,scope,'student');
+ assert.equal(await staff.offerStatus(requestId),null);
+ reply={offerId,recipientId:scope.userId,documentId,documentRevision:2};
+ assert.deepEqual(await staff.offerStatus(requestId),reply);
+ reply={offerId,operation:'accept',expectedRevision:0,personalRevision:1};
+ assert.deepEqual(await student.decisionStatus(requestId),reply);
+ reply={offerId,operation:'accept',expectedRevision:0,personalRevision:2};await assert.rejects(student.decisionStatus(requestId),kind('invalid-response'));
+ const count=calls.length;await assert.rejects(staff.decisionStatus(requestId),kind('denied'));await assert.rejects(student.offerStatus(requestId),kind('denied'));assert.equal(calls.length,count);
+ assert.ok(calls.every(c=>c.name.endsWith('_status_v1')&&c.args.p_request===requestId));
+});

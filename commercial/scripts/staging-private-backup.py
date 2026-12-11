@@ -52,10 +52,31 @@ def safe_process(args, env, log, *, stdin=None, output=None, timeout=300):
                 target.close()
 
 
+def gpg_path(path, env):
+    """Translate paths only for Git/MSYS GPG, not native Gpg4win or Linux."""
+    if os.name == 'nt':
+        executable = shutil.which('gpg', path=env.get('PATH'))
+        if executable:
+            converter = Path(executable).with_name('cygpath.exe')
+            if converter.is_file():
+                result = subprocess.run([str(converter), '-u', str(path)], env=env,
+                                        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                        timeout=10, check=False)
+                if result.returncode or not result.stdout.strip():
+                    raise RuntimeError('Private GPG path conversion failed.')
+                converted = result.stdout.decode('utf-8').strip()
+                if not converted.startswith('/') or any(c in converted for c in '\x00\r\n'):
+                    raise RuntimeError('Private GPG path conversion returned an invalid path.')
+                return converted
+    return str(path)
+
+
 def encrypt(archive, output, passphrase, log, env):
+    env = dict(env)
+    env['GNUPGHOME'] = gpg_path(env['GNUPGHOME'], env)
     safe_process(['gpg', '--batch', '--yes', '--no-symkey-cache', '--pinentry-mode', 'loopback', '--passphrase-fd', '0',
                   '--symmetric', '--cipher-algo', 'AES256', '--s2k-count', '65011712',
-                  '--output', str(output), str(archive)], env, log,
+                  '--output', gpg_path(output, env), gpg_path(archive, env)], env, log,
                  stdin=(passphrase + '\n').encode(), timeout=120)
 
 

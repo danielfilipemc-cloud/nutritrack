@@ -1,6 +1,12 @@
 # AURA-only validation; no deployment or production secrets.
 name: AURA commercial validation
 on:
+  workflow_dispatch:
+    inputs:
+      audit_dependencies:
+        description: 'Authorize sending dependency metadata to the npm registry for this audit'
+        type: boolean
+        default: false
   push:
     branches: [saas-foundation, 'design/**', 'feat/aura-**']
     paths: ['commercial/**', '.github/workflows/aura-commercial.yml']
@@ -19,11 +25,61 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version-file: commercial/.nvmrc
           cache: npm
           cache-dependency-path: commercial/package-lock.json
-      - run: npm ci
+      - run: npm ci --no-audit
       - run: npm run check
+
+  windows-portability:
+    # Standard public-repository runner only; do not introduce private-runner usage.
+    if: github.event.repository.private == false
+    runs-on: windows-2022
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: commercial
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: commercial/.nvmrc
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Locate Git for Windows GPG
+        shell: pwsh
+        run: |
+          $gitRoot = Split-Path (Split-Path (Get-Command git.exe).Source -Parent) -Parent
+          $gpgDir = Join-Path $gitRoot 'usr\bin'
+          if (-not (Test-Path (Join-Path $gpgDir 'gpg.exe'))) {
+            throw 'Git for Windows GPG is unavailable'
+          }
+          $gpgDir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+      - name: Check native toolchain
+        run: |
+          python --version
+          gpg --version
+          node --version
+      - run: npm ci --no-audit
+      - name: Verify native backup and migration portability
+        run: npx --no-install tsx --test --test-concurrency=1 tests/staging-backup.test.ts tests/migrations.test.ts tests/pilot-server-nutrition.test.ts tests/pilot-server-nutrition-documents.test.ts
+
+  dependency-advisories:
+    # Separate explicit consent gate; skipping this job is not advisory clearance.
+    if: github.event_name == 'workflow_dispatch' && inputs.audit_dependencies == true
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: commercial
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: commercial/.nvmrc
+      - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm audit --audit-level=moderate
 
   local-browser:
@@ -35,8 +91,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
-      - run: npm ci
+          node-version-file: commercial/.nvmrc
+      - run: npm ci --no-audit
       - run: npx playwright install --with-deps chromium
       # Fail fast on the integrated local rehearsal before the longer historical suite.
       - run: npx playwright test --config playwright.training-rehearsal.config.cjs

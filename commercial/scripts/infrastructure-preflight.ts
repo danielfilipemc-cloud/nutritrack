@@ -4,6 +4,22 @@ export type Finding={code:string;scope:string};
 const protectedRefs=['vfplbkfxipfictuwkkoe','ivwrvaycolqlpsjvdaod','maipjryehnllaifxhunf'];
 const stagingRef='vgbwmamntjmhzrpvhxzb';
 const stagingOrigin='https://'+stagingRef+'.supabase.co';
+
+ // First synthetic B2B slice: no professional native documents/water or deferred modules.
+ // This profile is a build guard, not authorization or proof of genuine Auth.
+export const b2bRehearsalOrigin='http://127.0.0.1:57321';
+export const b2bRehearsalFlags=[
+ 'NEXT_PUBLIC_AURA_PERSONAL_NUTRITION',
+ 'NEXT_PUBLIC_AURA_PERSONAL_PLAN',
+ 'NEXT_PUBLIC_AURA_PRIVATE_DAILY_SESSION',
+ 'NEXT_PUBLIC_AURA_AUTHENTICATED_OVERVIEW',
+ 'NEXT_PUBLIC_AURA_CONNECTED_STUDENT',
+ 'NEXT_PUBLIC_AURA_TODAY',
+ 'NEXT_PUBLIC_AURA_PROFESSIONAL_TRAINING',
+ 'NEXT_PUBLIC_AURA_PROFESSIONAL_ASSESSMENT',
+ 'NEXT_PUBLIC_AURA_STUDENT_SHARING',
+] as const;
+
 const jwtPattern=/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g;
 function jwtRole(key:string):string|null{
  if(key.length>8192||!/^eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(key))return null;
@@ -43,7 +59,18 @@ export function checkPublicEnvironment(env:Record<string,string|undefined>):Find
  if(profile==='pilot'&&diagnostics==='1')add('LOCAL_DIAGNOSTICS_NOT_FOR_PILOT','observability');
  // A dedicated pilot entry exists but the legacy homepage is still unmodified.
  if(profile==='pilot'&&captcha==='1')add('CAPTCHA_PILOT_NOT_APPROVED','auth');
- if(profile&&profile!=='local'&&profile!=='pilot')add('UNKNOWN_RELEASE_PROFILE','release');
+ if(profile&&profile!=='local'&&profile!=='pilot'&&profile!=='b2b-rehearsal')add('UNKNOWN_RELEASE_PROFILE','release');
+ if(profile==='b2b-rehearsal'){
+  if(url!==b2bRehearsalOrigin||!key)add('B2B_REHEARSAL_TARGET_MISMATCH','release');
+  if(env.AURA_LOCAL_AUTH_CONFIRM!=='aura-foundations-local')add('B2B_REHEARSAL_CONFIRMATION_MISSING','release');
+  if(env.AURA_E2E_LIVE==='1'||env.AURA_AUDIT_CLOUD_CONFIRM||env.AURA_PILOT_REVIEW_CONFIRM||env.AURA_STAGING_URL&&env.AURA_STAGING_URL!==b2bRehearsalOrigin)add('B2B_REHEARSAL_CLOUD_CONTEXT','release');
+  const required=new Set<string>(b2bRehearsalFlags);
+  if([...required].some(name=>env[name]!=='1'))add('B2B_REHEARSAL_REQUIRED_FLAGS','release');
+  // No accidental feature widening, including private portal, diagnostics, photos,
+  // professional native nutrition, legacy commercial and CAPTCHA widget.
+  // CAPTCHA enforcement is a separate genuine Auth rehearsal; no cloud settings change.
+  if(Object.entries(env).some(([name,value])=>name.startsWith('NEXT_PUBLIC_AURA_')&&!required.has(name)&&value!==undefined&&value!==''&&value!=='0'))add('B2B_REHEARSAL_UNREVIEWED_FLAG','release');
+ }
  if(profile==='pilot'){
   if(url!==stagingOrigin)add('PILOT_TARGET_MISMATCH','release');
   if(env.AURA_PILOT_REVIEW_CONFIRM!==stagingRef)add('PILOT_CONFIRMATION_MISSING','release');
