@@ -1,0 +1,47 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createElement} from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
+import {NutritionStaffOfferControls,NutritionStudentOfferControls} from '../components/NutritionPlanOfferControls';
+import {planBody,recipeBody} from './native-document-fixture';
+import {id} from './foundation-fixture';
+import {projectPublishedPlanForReview} from '../lib/nutrition-plan-handoff';
+import type {DocumentVersion} from '../lib/nutrition-document-persistence';
+import type {PersonalPlanState} from '../lib/nutrition-personal-plan';
+import type {FrozenDish,PlanBody} from '../lib/nutrition-document-command';
+const scope={organizationId:id(10),clientId:id(100),userId:id(4)};
+const documentId=id(16002),offerId=id(16001),sourceHash='a'.repeat(64);
+const original=planBody();
+const source:PlanBody<FrozenDish>={...original,meals:[{...original.meals[0],primary:{source:'recipe',recipeId:id(16004),revision:2,snapshot:{...recipeBody(),notes:'Synthetic recipe instructions'}} ,alternatives:[]}]};
+const publication:DocumentVersion={documentId,revision:2,kind:'plan',status:'published',body:source,reason:'Synthetic',recordedBy:id(2)};
+const projected=projectPublishedPlanForReview({documentId,revision:2,kind:'plan',status:'published',body:source},{documentId,revision:2});
+const pending={offerId,documentId,documentRevision:2,sourceHash,source,projected,personalBody:projected.body};
+const accepted={offerId,documentId,documentRevision:2,sourceHash,source,projected,acceptedRevision:1,isCurrent:true,sourceAvailable:false};
+const current:PersonalPlanState={scope,revision:1,status:'available',recordedAt:'2026-01-01T00:00:00Z',sourceLabel:'Synthetic plan',body:projected.body};
+const never=()=>{throw Error('Rendering must never trigger an operation');};
+const common={busy:false,uncertainRequest:null,onCheckReceipt:never,onReload:never,message:''};
+test('candidate staff view requires explicit recipient and does not render private acceptance state',()=>{
+ const props={...common,ready:true,publication,recipients:[{recipientId:scope.userId,emailHint:'s***@e***',linkedAt:'2026-01-01T00:00:00Z'}],offers:{offers:[],nextCursor:null},onOffer:never,onCancel:never,onMore:never};
+ const html=renderToStaticMarkup(createElement(NutritionStaffOfferControls,props));
+ assert.match(html,/Escolher destinatário/);
+ assert.match(html,/s\*\*\*@e\*\*\*/);
+ assert.match(html,/<button[^>]*disabled[^>]*>Disponibilizar versão<\/button>/);
+ assert.doesNotMatch(html,/Confirmei a conta de destino/); // no implicit selection
+ const denied=renderToStaticMarkup(createElement(NutritionStaffOfferControls,{...props,ready:false}));
+ assert.doesNotMatch(denied,/s\*\*\*@e\*\*\*|Synthetic recipe instructions/);
+});
+test('candidate student view shows frozen source and blocks replacement or withdrawal without confirmation',()=>{
+ const props={...common,ready:true,pending,accepted,current,onDecision:never};
+ const html=renderToStaticMarkup(createElement(NutritionStudentOfferControls,props));
+ assert.match(html,/Synthetic recipe instructions/);
+ assert.match(html,/<button[^>]*disabled[^>]*>Aceitar plano<\/button>/);
+ assert.match(html,/<button[^>]*disabled[^>]*>Retirar a minha cópia<\/button>/);
+ assert.match(html,/A cópia pessoal não foi apagada/);
+ const revised=renderToStaticMarkup(createElement(NutritionStudentOfferControls,{...props,current:{...current,revision:2}}));
+ assert.doesNotMatch(revised,/Retirar a minha cópia/);
+ const uncertain=renderToStaticMarkup(createElement(NutritionStudentOfferControls,{...props,uncertainRequest:id(16003)}));
+ assert.match(uncertain,/Consultar recibo/);
+ assert.match(uncertain,/<fieldset disabled/);
+ const denied=renderToStaticMarkup(createElement(NutritionStudentOfferControls,{...props,ready:false}));
+ assert.doesNotMatch(denied,/Synthetic recipe instructions|Aceitar plano|Retirar a minha cópia/);
+});
