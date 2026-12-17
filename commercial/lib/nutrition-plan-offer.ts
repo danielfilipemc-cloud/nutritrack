@@ -3,7 +3,7 @@
 import {NutritionPersistenceError,type NutritionRpcClient} from './nutrition-persistence';
 import {nutritionRequest} from './nutrition-request';
 import {waterObject as object,waterId as uuid,waterRevision as revision} from './nutrition-water-command';
-import {projectPublishedPlanForReview} from './nutrition-plan-handoff';
+import {projectFrozenPlanForReview} from './nutrition-plan-handoff';
 import {parseDocumentBody,documentText,type FrozenDish,type PlanBody} from './nutrition-document-command';
 type Scope={organizationId:string;clientId:string;userId:string};
 const invalid=()=>new NutritionPersistenceError('invalid-response');
@@ -14,7 +14,7 @@ const sourceInfo=(v:Record<string,unknown>)=>({offerId:identity(v.offerId),docum
 function projection(v:Record<string,unknown>){
  const info=sourceInfo(v);
  const source=parseDocumentBody('plan',v.source,true) as PlanBody<FrozenDish>;
- const projected=projectPublishedPlanForReview({documentId:info.documentId,revision:info.documentRevision,kind:'plan',status:'published',body:source},{documentId:info.documentId,revision:info.documentRevision});
+ const projected=projectFrozenPlanForReview({documentId:info.documentId,revision:info.documentRevision,kind:'plan',status:'published',body:source},{documentId:info.documentId,revision:info.documentRevision});
  return {...info,source,projected};
 }
 export function createNutritionPlanOfferPort(client:NutritionRpcClient,scope:Scope,audience:'staff'|'student'){
@@ -85,8 +85,8 @@ export function createNutritionPlanOfferPort(client:NutritionRpcClient,scope:Sco
    try{
     const v=object(raw,['offerId','documentId','documentRevision','sourceHash','source','personalBody']),p=projection(v);
     // Compare canonical parsed forms, not JSON object serialization order from SQL.
-    const manual=parseDocumentBody('plan',v.personalBody,true);
-    if(JSON.stringify(manual)!==JSON.stringify(p.projected.body))throw invalid();
+    const frozen=parseDocumentBody('plan',v.personalBody,true);
+    if(JSON.stringify(frozen)!==JSON.stringify(p.projected.body))throw invalid();
     return {...p,personalBody:p.projected.body};
    }catch{throw invalid();}
   },
