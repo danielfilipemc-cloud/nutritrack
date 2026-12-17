@@ -112,3 +112,14 @@ test('accepted provenance requires an explicit consistent source lifecycle',asyn
   reply=bad;await assert.rejects(student.accepted(),kind('invalid-response'));
  }
 });
+
+test('RN-10: newest-first delivery pages accept opaque UUID cursors and reject duplicates or reversed chronology',async()=>{
+ const row={recipientId:scope.userId,documentId,documentRevision:2,documentTitle:'Synthetic plan',requestId,cancelled:false,sourceAvailable:true};
+ const recent={...row,offerId:id(16001),createdAt:'2026-01-02T00:00:00.123456Z'};
+ const earlier={...row,offerId:id(16009),createdAt:'2026-01-01T00:00:00Z'};
+ const tie={...recent,offerId:id(16002)};
+ let reply:unknown={offers:[tie,recent,earlier],nextCursor:null};
+ const staff=createNutritionPlanOfferPort({rpc(){return {abortSignal:async()=>({data:reply,error:null})};}},actor,'staff');
+ assert.deepEqual(await staff.staffOffers(id(16003)),reply);
+ for(const offers of [[earlier,recent],[recent,tie],[recent,recent]]){reply={offers,nextCursor:null};await assert.rejects(staff.staffOffers(),kind('invalid-response'));}
+});

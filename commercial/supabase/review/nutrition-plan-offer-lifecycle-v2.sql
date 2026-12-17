@@ -199,20 +199,27 @@ begin
  return result;
 end;$fn$;
 
+-- RN-10: newest first, scope-bound keyset pagination, deterministic tie break.
+create index nutrition_offers_staff_chronology_v2 on app_private.nutrition_plan_offers_v1(organization_id,client_id,actor,created_at desc,id desc);
 create or replace function app_private.nutrition_offer_staff_list_v1(p_org uuid,p_client uuid,p_actor uuid,p_after uuid)
 returns jsonb language plpgsql security definer set search_path='' as $fn$
-declare a uuid:=app_private.nutrition_offer_actor_v1(p_org,p_client,p_actor,true);result jsonb;
+declare a uuid:=app_private.nutrition_offer_actor_v1(p_org,p_client,p_actor,true);result jsonb;cursor_time timestamptz;
 begin
+ if p_after is not null then
+  select o.created_at into cursor_time from app_private.nutrition_plan_offers_v1 o
+  where o.id=p_after and o.organization_id=p_org and o.client_id=p_client and o.actor=a;
+  if not found then raise exception using errcode='42501',message='Invalid delivery cursor';end if;
+ end if;
  select coalesce(jsonb_agg(jsonb_build_object('offerId',q.id,'recipientId',q.recipient,'documentId',q.document_id,
- 'documentRevision',q.document_revision,'documentTitle',q.document_title,'requestId',q.request_id,'createdAt',q.created_at,'cancelled',q.cancelled,'sourceAvailable',q.source_available) order by q.id),'[]'::jsonb)
+ 'documentRevision',q.document_revision,'documentTitle',q.document_title,'requestId',q.request_id,'createdAt',q.created_at,'cancelled',q.cancelled,'sourceAvailable',q.source_available) order by q.created_at desc,q.id desc),'[]'::jsonb)
  into result from (
   select o.id,o.recipient,o.document_id,o.document_revision,v.body->>'title' document_title,o.request_id,o.created_at,
   (exists(select 1 from app_private.nutrition_plan_offer_cancellations_v1 c where c.offer_id=o.id) or not (app_private.nutrition_offer_authority_v2(o.organization_id,o.client_id,o.actor) and not exists(select 1 from app_private.nutrition_offer_authority_invalidations_v2 i where i.offer_id=o.id))) cancelled,
   h.published_revision is not distinct from o.document_revision source_available
   from app_private.nutrition_plan_offers_v1 o join public.nutrition_documents h on h.id=o.document_id
   join public.nutrition_document_versions v on v.document_id=o.document_id and v.revision=o.document_revision and v.organization_id=o.organization_id and v.client_id=o.client_id
-  where o.organization_id=p_org and o.client_id=p_client and o.actor=a and (p_after is null or o.id>p_after)
-  order by o.id limit 21
+  where o.organization_id=p_org and o.client_id=p_client and o.actor=a and (p_after is null or (o.created_at,o.id)<(cursor_time,p_after))
+  order by o.created_at desc,o.id desc limit 21
  ) q;
  return jsonb_build_object('offers',case when jsonb_array_length(result)>20 then result-20 else result end,
  'nextCursor',case when jsonb_array_length(result)>20 then result->19->>'offerId' else null end);

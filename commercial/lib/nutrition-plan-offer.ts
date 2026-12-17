@@ -52,7 +52,10 @@ export function createNutritionPlanOfferPort(client:NutritionRpcClient,scope:Sco
      return {offerId:identity(x.offerId),recipientId:identity(x.recipientId),documentId:identity(x.documentId),documentRevision:revision(x.documentRevision),documentTitle:documentText(x.documentTitle,120),requestId:identity(x.requestId),createdAt:timestamp(x.createdAt),cancelled:x.cancelled,sourceAvailable:x.sourceAvailable};
     });
     const nextCursor=v.nextCursor===null?null:identity(v.nextCursor);
-    if(offers.some((o,i)=>cursor!==null&&o.offerId<=cursor||i>0&&offers[i-1].offerId>=o.offerId)||nextCursor!==null&&(offers.length!==20||offers.at(-1)?.offerId!==nextCursor))throw invalid();
+    // Cursor identity is opaque: SQL resolves its exact timestamp within the staff scope.
+    // JS Date has only millisecond precision, so use the UUID tie-break only for
+    // equal timestamp strings; SQL orders at full PostgreSQL precision.
+    if(new Set(offers.map(o=>o.offerId)).size!==offers.length||offers.some((o,i)=>o.offerId===cursor||i>0&&(Date.parse(offers[i-1].createdAt)<Date.parse(o.createdAt)||offers[i-1].createdAt===o.createdAt&&offers[i-1].offerId<=o.offerId))||nextCursor!==null&&(offers.length!==20||offers.at(-1)?.offerId!==nextCursor))throw invalid();
     return {offers,nextCursor};
    }catch{throw invalid();}
   },

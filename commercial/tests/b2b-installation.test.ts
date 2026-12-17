@@ -387,7 +387,7 @@ test('RN-01/RN-02: revoked authority is permanent for old offers; reissue does n
  const discoveryPath='review/nutrition-plan-offer-discovery-v1.sql';
  files.push(verifiedSource(discoveryPath,'a4d385a5ee9b2d0731c22060666b04a8fa5d410e',await readFile(new URL('../supabase/'+discoveryPath,import.meta.url))));
  const lifecyclePath='review/nutrition-plan-offer-lifecycle-v2.sql';
- files.push(verifiedSource(lifecyclePath,'c4b9dba601c52df0efad2d158512865ae8365132',await readFile(new URL('../supabase/'+lifecyclePath,import.meta.url))));
+ files.push(verifiedSource(lifecyclePath,'b5562d63908d9003239314493b314b59b22e25aa',await readFile(new URL('../supabase/'+lifecyclePath,import.meta.url))));
  const frozenPath='review/nutrition-personal-frozen-recipes-v2.sql';
  files.push(verifiedSource(frozenPath,'2857f350ae22226fea91d7610135b5f5247b6cc4',await readFile(new URL('../supabase/'+frozenPath,import.meta.url))));
  const rpc=async(name:string,args:unknown[])=>(await f.db.query<{x:any}>('select '+name+'('+args.map((_,i)=>'$'+(i+1)).join(',')+') x',args)).rows[0].x;
@@ -512,6 +512,20 @@ test('RN-01/RN-02: revoked authority is permanent for old offers; reissue does n
   assert.equal((await entries(f.db)).length,24);
   const surviving=await f.db.query<{id:string}>('select o.id from app_private.nutrition_plan_offers_v1 o where not exists(select 1 from app_private.nutrition_plan_offer_cancellations_v1 c where c.offer_id=o.id) and not exists(select 1 from app_private.nutrition_offer_authority_invalidations_v2 i where i.offer_id=o.id)');
   assert.deepEqual(surviving.rows,[{id:d.offerId}]);
+  // RN-10: use actual writes, then compare keyset pages to exact SQL order.
+  await login(2);
+  const paginationDraft=await save({...documentCommand(17200,'plan'),body});
+  const paginationPub=await save({...documentCommand(17201,'plan'),documentId:paginationDraft.documentId,expectedRevision:1,operation:'publish',body:null,reason:'Synthetic pagination'});
+  for(let n=0;n<23;n++)await create(paginationDraft.documentId,paginationPub.revision,17202+n);
+  const first=await staffOffers(),second=await staffOffers(staff,first.nextCursor);
+  assert.equal(first.offers.length,20);assert.equal(first.nextCursor,first.offers[19].offerId);assert.equal(second.nextCursor,null);
+  const ordered=[...first.offers,...second.offers].map((o:any)=>o.offerId);
+  assert.equal(new Set(ordered).size,ordered.length);
+  await deny(staffOffers(staff,d.offerId));await deny(staffOffers(staff,id(19999)));
+  await f.db.exec('reset role;');
+  const expectedOrder=await f.db.query<{id:string}>('select id from app_private.nutrition_plan_offers_v1 where organization_id=$1 and client_id=$2 and actor=$3 order by created_at desc,id desc',[org,client,staff]);
+  assert.deepEqual(ordered,expectedOrder.rows.map(o=>o.id));
+  await login(2);assert.deepEqual(await staffOffers(staff,ordered.at(-1)!),{offers:[],nextCursor:null});
  }finally{await f.db.close();}
 });
 
@@ -529,7 +543,7 @@ test('RN-03: read-only schema inventory discovers direct, transitive and unkeyed
   for(const [name,blob] of [
    ['review/nutrition-plan-offer-v1.sql','efb1197c145f849eb2cf7cb4b89d9b5f2706ae13'],
    ['review/nutrition-plan-offer-discovery-v1.sql','a4d385a5ee9b2d0731c22060666b04a8fa5d410e'],
-   ['review/nutrition-plan-offer-lifecycle-v2.sql','c4b9dba601c52df0efad2d158512865ae8365132']
+   ['review/nutrition-plan-offer-lifecycle-v2.sql','b5562d63908d9003239314493b314b59b22e25aa']
   ]) files.push(verifiedSource(name,blob,await readFile(new URL('../supabase/'+name,import.meta.url))));
   await install(f.db,files,baseline);
   const clientsBefore=(await f.db.query('select id from public.clients order by id')).rows;
