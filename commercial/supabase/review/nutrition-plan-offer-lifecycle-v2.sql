@@ -5,7 +5,7 @@
 do $ddl$
 declare c text; n integer;
 begin
- select count(*),min(conname) into n,c from pg_catalog.pg_constraint
+ select count(*),min(conname::text) into n,c from pg_catalog.pg_constraint
  where conrelid='app_private.nutrition_plan_offers_v1'::regclass
  and contype='u' and pg_get_constraintdef(oid)='UNIQUE (organization_id, client_id, recipient, linked_at, document_id, document_revision)';
  if n<>1 then raise exception 'Unexpected offer uniqueness constraint';end if;
@@ -183,7 +183,12 @@ begin
  select jsonb_build_object('offerId',o.id,'documentId',o.document_id,'documentRevision',o.document_revision,
   'sourceHash',o.source_hash,'source',v.body,'acceptedRevision',r.personal_revision,
   'isCurrent',r.personal_revision=(select max(p.revision) from app_private.nutrition_personal_plan_versions p where p.organization_id=p_org and p.client_id=p_client and p.personal_user_id=a),
-  'sourceAvailable',h.published_revision is not distinct from o.document_revision and app_private.nutrition_offer_authority_v2(o.organization_id,o.client_id,o.actor) and not exists(select 1 from app_private.nutrition_offer_authority_invalidations_v2 i where i.offer_id=o.id) and not exists(select 1 from app_private.nutrition_plan_offer_cancellations_v1 c where c.offer_id=o.id))
+  'sourceAvailable',h.published_revision is not distinct from o.document_revision and app_private.nutrition_offer_authority_v2(o.organization_id,o.client_id,o.actor) and not exists(select 1 from app_private.nutrition_offer_authority_invalidations_v2 i where i.offer_id=o.id) and not exists(select 1 from app_private.nutrition_plan_offer_cancellations_v1 c where c.offer_id=o.id),
+  'sourceState',case when h.published_revision is null then 'withdrawn'
+   when h.published_revision<>o.document_revision then 'superseded'
+   when not (app_private.nutrition_offer_authority_v2(o.organization_id,o.client_id,o.actor) and not exists(select 1 from app_private.nutrition_offer_authority_invalidations_v2 i where i.offer_id=o.id)) then 'authority_lost'
+   when exists(select 1 from app_private.nutrition_plan_offer_cancellations_v1 c where c.offer_id=o.id) then 'cancelled'
+   else 'available' end)
  into result from app_private.nutrition_plan_offer_receipts_v1 r
  join app_private.nutrition_plan_offers_v1 o on o.id=r.offer_id
  join public.client_users l on l.organization_id=o.organization_id and l.client_id=o.client_id and l.user_id=o.recipient and l.linked_at=o.linked_at and l.revoked_at is null
@@ -199,12 +204,13 @@ returns jsonb language plpgsql security definer set search_path='' as $fn$
 declare a uuid:=app_private.nutrition_offer_actor_v1(p_org,p_client,p_actor,true);result jsonb;
 begin
  select coalesce(jsonb_agg(jsonb_build_object('offerId',q.id,'recipientId',q.recipient,'documentId',q.document_id,
- 'documentRevision',q.document_revision,'requestId',q.request_id,'createdAt',q.created_at,'cancelled',q.cancelled,'sourceAvailable',q.source_available) order by q.id),'[]'::jsonb)
+ 'documentRevision',q.document_revision,'documentTitle',q.document_title,'requestId',q.request_id,'createdAt',q.created_at,'cancelled',q.cancelled,'sourceAvailable',q.source_available) order by q.id),'[]'::jsonb)
  into result from (
-  select o.id,o.recipient,o.document_id,o.document_revision,o.request_id,o.created_at,
+  select o.id,o.recipient,o.document_id,o.document_revision,v.body->>'title' document_title,o.request_id,o.created_at,
   (exists(select 1 from app_private.nutrition_plan_offer_cancellations_v1 c where c.offer_id=o.id) or not (app_private.nutrition_offer_authority_v2(o.organization_id,o.client_id,o.actor) and not exists(select 1 from app_private.nutrition_offer_authority_invalidations_v2 i where i.offer_id=o.id))) cancelled,
   h.published_revision is not distinct from o.document_revision source_available
   from app_private.nutrition_plan_offers_v1 o join public.nutrition_documents h on h.id=o.document_id
+  join public.nutrition_document_versions v on v.document_id=o.document_id and v.revision=o.document_revision and v.organization_id=o.organization_id and v.client_id=o.client_id
   where o.organization_id=p_org and o.client_id=p_client and o.actor=a and (p_after is null or o.id>p_after)
   order by o.id limit 21
  ) q;
@@ -227,3 +233,19 @@ language plpgsql security definer set search_path='' as $$begin
  insert into app_private.foundation_events(organization_id,actor_id,subject_id,action)
  values(p_org,auth.uid(),p_user,case when p_enabled then 'nutrition_capability_granted' else 'nutrition_capability_revoked' end);
 end;$$;
+
+
+-- RN-06/RN-07: client_users has PK (organization_id,client_id). Exactly one
+-- account, or none. Identity and link epoch remain in the command, not visible.
+create or replace function app_private.nutrition_offer_recipients_v1(p_org uuid,p_client uuid,p_actor uuid)
+returns jsonb language plpgsql security definer set search_path='' as $fn$
+declare a uuid:=app_private.nutrition_offer_actor_v1(p_org,p_client,p_actor,true);result jsonb;
+begin
+ select jsonb_build_object('recipientId',l.user_id,'linkedAt',l.linked_at,'clientName',c.full_name)
+ into result from public.client_users l
+ join auth.users u on u.id=l.user_id
+ join public.clients c on c.organization_id=l.organization_id and c.id=l.client_id
+ where l.organization_id=p_org and l.client_id=p_client and l.user_id<>a and l.revoked_at is null
+ and u.email_confirmed_at is not null and (u.banned_until is null or u.banned_until<=statement_timestamp());
+ return jsonb_build_object('recipient',result);
+end;$fn$;
