@@ -25,9 +25,7 @@ export function parsePersonalPlanState(input:unknown,expected:PersonalPlanScope)
  if((v.status==='withdrawn')!==(v.body===null))throw new TypeError('Invalid plan body');
  if(new TextEncoder().encode(JSON.stringify(v.body)).byteLength>65536)throw new TypeError('Plan too large');
  const body=v.body===null?null:parseDocumentBody('plan',v.body,true) as PlanBody<FrozenDish>;
- // The private consultation increment accepts manual frozen compositions only.
- // Recipe publication and serving conversions keep their separate contracts.
- if(body?.meals.some(m=>m.primary.source!=='manual'||m.alternatives.some(a=>a.dish.source!=='manual')))throw new TypeError('Unsupported private recipe');
+ // V2 candidate: frozen recipe snapshots are read as private data, never fetched from staff storage.
  return {scope,revision:rev,status:v.status as 'available'|'withdrawn',recordedAt:v.recordedAt,sourceLabel,body};
 }
 export function createPersonalPlanReader(client:NutritionRpcClient,context:PersonalPlanScope){
