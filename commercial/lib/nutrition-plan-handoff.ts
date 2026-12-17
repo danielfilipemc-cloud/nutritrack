@@ -32,3 +32,13 @@ export function projectPublishedPlanForReview(value:unknown,expected:{documentId
  }))};
  return {source:{documentId,revision:sourceRevision},body,recipeReferences};
 }
+
+/** V2 candidate: retain complete frozen recipes in the private copy. The old
+ * projection is retained for the historical 20/22-source rehearsals only. */
+export function projectFrozenPlanForReview(value:unknown,expected:{documentId:string;revision:number}):Omit<ReviewedPlanProjection,'body'>&{body:PlanBody<FrozenDish>}{
+ const reviewed=projectPublishedPlanForReview(value,expected);
+ const source=object(value,['documentId','revision','kind','status','body']);
+ const body=parseDocumentBody('plan',source.body,true) as PlanBody<FrozenDish>;
+ if(new TextEncoder().encode(JSON.stringify(body)).byteLength>65536)throw new RangeError('Plan too large');
+ return {...reviewed,body};
+}
