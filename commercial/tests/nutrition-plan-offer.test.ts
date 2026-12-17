@@ -4,14 +4,14 @@ import {createNutritionPlanOfferPort} from '../lib/nutrition-plan-offer';
 import {NutritionPersistenceError,type NutritionRpcClient} from '../lib/nutrition-persistence';
 import {id} from './foundation-fixture';
 import {planBody,recipeBody} from './native-document-fixture';
-import {projectPublishedPlanForReview} from '../lib/nutrition-plan-handoff';
+import {projectFrozenPlanForReview} from '../lib/nutrition-plan-handoff';
 
 const scope={organizationId:id(10),clientId:id(100),userId:id(4)};
 const actor={...scope,userId:id(2)},offerId=id(16001),documentId=id(16002),sourceHash='a'.repeat(64),requestId=id(16003);
 const base={offerId,documentId,documentRevision:2,sourceHash};
 const plan=planBody();
 const source={...plan,meals:[{...plan.meals[0],primary:{source:'recipe',recipeId:id(16004),revision:2,snapshot:recipeBody()}}]};
-const projection=projectPublishedPlanForReview({documentId,revision:2,kind:'plan',status:'published',body:source},{documentId,revision:2});
+const projection=projectFrozenPlanForReview({documentId,revision:2,kind:'plan',status:'published',body:source},{documentId,revision:2});
 const preview={...base,source,personalBody:projection.body};
 const decision={offerId,requestId,sourceHash,expectedRevision:0,operation:'accept' as const};
 const kind=(v:string)=>(error:unknown)=>error instanceof NutritionPersistenceError&&error.kind===v;
