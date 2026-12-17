@@ -4,7 +4,7 @@ import {NutritionPersistenceError,type NutritionRpcClient} from './nutrition-per
 import {nutritionRequest} from './nutrition-request';
 import {waterObject as object,waterId as uuid,waterRevision as revision} from './nutrition-water-command';
 import {projectPublishedPlanForReview} from './nutrition-plan-handoff';
-import {parseDocumentBody,type FrozenDish,type PlanBody} from './nutrition-document-command';
+import {parseDocumentBody,documentText,type FrozenDish,type PlanBody} from './nutrition-document-command';
 type Scope={organizationId:string;clientId:string;userId:string};
 const invalid=()=>new NutritionPersistenceError('invalid-response');
 const hash=(v:unknown)=>{if(typeof v!=='string'||!/^[a-f0-9]{64}$/.test(v))throw new TypeError('Invalid source hash');return v;};
@@ -32,17 +32,13 @@ export function createNutritionPlanOfferPort(client:NutritionRpcClient,scope:Sco
  }
  return {
   dispose(){controller.abort();},
-  async recipients(){
+  async recipient(){
    const raw=await call('staff','aura_nutrition_offer_recipients_v1',{});
    try{
-    const v=object(raw,['recipients']);if(!Array.isArray(v.recipients)||v.recipients.length>25)throw invalid();
-    const rows=v.recipients.map(raw=>{
-     const x=object(raw,['recipientId','emailHint','linkedAt']);
-     if(x.emailHint!==null&&(typeof x.emailHint!=='string'||!/^.\*\*\*@.\*\*\*$/u.test(x.emailHint)))throw invalid();
-     return {recipientId:identity(x.recipientId),emailHint:x.emailHint as string|null,linkedAt:timestamp(x.linkedAt)};
-    });
-    if(rows.some((r,i)=>r.recipientId===ctx.p_actor||i>0&&rows[i-1].recipientId>=r.recipientId))throw invalid();
-    return rows;
+    const v=object(raw,['recipient']);if(v.recipient===null)return null;
+    const x=object(v.recipient,['recipientId','linkedAt','clientName']),recipientId=identity(x.recipientId);
+    if(recipientId===ctx.p_actor)throw invalid();
+    return {recipientId,linkedAt:timestamp(x.linkedAt),clientName:documentText(x.clientName,160)};
    }catch{throw invalid();}
   },
   async staffOffers(after:string|null=null){
@@ -51,9 +47,9 @@ export function createNutritionPlanOfferPort(client:NutritionRpcClient,scope:Sco
    try{
     const v=object(raw,['offers','nextCursor']);if(!Array.isArray(v.offers)||v.offers.length>20)throw invalid();
     const offers=v.offers.map(raw=>{
-     const x=object(raw,['offerId','recipientId','documentId','documentRevision','requestId','createdAt','cancelled','sourceAvailable']);
+     const x=object(raw,['offerId','recipientId','documentId','documentRevision','documentTitle','requestId','createdAt','cancelled','sourceAvailable']);
      if(typeof x.cancelled!=='boolean'||typeof x.sourceAvailable!=='boolean')throw invalid();
-     return {offerId:identity(x.offerId),recipientId:identity(x.recipientId),documentId:identity(x.documentId),documentRevision:revision(x.documentRevision),requestId:identity(x.requestId),createdAt:timestamp(x.createdAt),cancelled:x.cancelled,sourceAvailable:x.sourceAvailable};
+     return {offerId:identity(x.offerId),recipientId:identity(x.recipientId),documentId:identity(x.documentId),documentRevision:revision(x.documentRevision),documentTitle:documentText(x.documentTitle,120),requestId:identity(x.requestId),createdAt:timestamp(x.createdAt),cancelled:x.cancelled,sourceAvailable:x.sourceAvailable};
     });
     const nextCursor=v.nextCursor===null?null:identity(v.nextCursor);
     if(offers.some((o,i)=>cursor!==null&&o.offerId<=cursor||i>0&&offers[i-1].offerId>=o.offerId)||nextCursor!==null&&(offers.length!==20||offers.at(-1)?.offerId!==nextCursor))throw invalid();
@@ -97,9 +93,10 @@ export function createNutritionPlanOfferPort(client:NutritionRpcClient,scope:Sco
   async accepted(){
    const raw=await call('student','aura_nutrition_offer_accepted_v1',{});
    if(raw===null)return null;
-   try{const v=object(raw,['offerId','documentId','documentRevision','sourceHash','source','acceptedRevision','isCurrent','sourceAvailable']);
-    if(typeof v.isCurrent!=='boolean'||typeof v.sourceAvailable!=='boolean')throw invalid();
-    return {...projection(v),acceptedRevision:revision(v.acceptedRevision),isCurrent:v.isCurrent,sourceAvailable:v.sourceAvailable};
+   try{const v=object(raw,['offerId','documentId','documentRevision','sourceHash','source','acceptedRevision','isCurrent','sourceAvailable','sourceState']);
+    const states=['available','withdrawn','superseded','authority_lost','cancelled'] as const;
+    if(typeof v.isCurrent!=='boolean'||typeof v.sourceAvailable!=='boolean'||!states.includes(v.sourceState as typeof states[number])||v.sourceAvailable!==(v.sourceState==='available'))throw invalid();
+    return {...projection(v),acceptedRevision:revision(v.acceptedRevision),isCurrent:v.isCurrent,sourceAvailable:v.sourceAvailable,sourceState:v.sourceState as typeof states[number]};
    }catch{throw invalid();}
   },
   async decide(input:{offerId:string;requestId:string;operation:'accept'|'withdraw';expectedRevision:number;sourceHash:string}){
