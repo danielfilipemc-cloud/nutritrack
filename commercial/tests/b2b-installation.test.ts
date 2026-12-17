@@ -372,3 +372,118 @@ test('B2B nutrition offers enforce recipient consent, recent MFA, exact publicat
   assert.equal((await f.db.query('select * from app_private.nutrition_personal_plan_versions')).rows.length,4);
  }finally{await f.db.close();}
 });
+
+test('RN-01/RN-02: revoked authority is permanent for old offers; reissue does not reveal student consent',async()=>{
+ const files=await sources(true),f=await foundationFixture(),org=id(10),client=id(100),staff=id(2),student=id(4),other=id(8);
+ const offerPath='review/nutrition-plan-offer-v1.sql';
+ files.push(verifiedSource(offerPath,'efb1197c145f849eb2cf7cb4b89d9b5f2706ae13',await readFile(new URL('../supabase/'+offerPath,import.meta.url))));
+ const discoveryPath='review/nutrition-plan-offer-discovery-v1.sql';
+ files.push(verifiedSource(discoveryPath,'a4d385a5ee9b2d0731c22060666b04a8fa5d410e',await readFile(new URL('../supabase/'+discoveryPath,import.meta.url))));
+ const lifecyclePath='review/nutrition-plan-offer-lifecycle-v2.sql';
+ files.push(verifiedSource(lifecyclePath,'8b597c7e6496f600d4df08a8dc94bd24ed4d0c4d',await readFile(new URL('../supabase/'+lifecyclePath,import.meta.url))));
+ const rpc=async(name:string,args:unknown[])=>(await f.db.query<{x:any}>('select '+name+'('+args.map((_,i)=>'$'+(i+1)).join(',')+') x',args)).rows[0].x;
+ const save=(c:unknown)=>rpc('aura_nutrition_document_save',[org,client,JSON.stringify(c)]);
+ const linkedAt='2026-01-01T00:00:00Z';
+ const create=(doc:string,rev:number,req:number,recipient=student,actor=staff,epoch=linkedAt)=>rpc('aura_nutrition_offer_create_v1',[org,client,actor,recipient,epoch,doc,rev,id(req)]);
+ const read=(actor=student)=>rpc('aura_nutrition_offer_read_v1',[org,client,actor]);
+ const provenance=(actor=student)=>rpc('aura_nutrition_offer_accepted_v1',[org,client,actor]);
+ const recipients=(actor=staff)=>rpc('aura_nutrition_offer_recipients_v1',[org,client,actor]);
+ const staffOffers=(actor=staff,after:string|null=null)=>rpc('aura_nutrition_offer_staff_list_v1',[org,client,actor,after]);
+ const staffStatus=(request:number,actor=staff)=>rpc('aura_nutrition_offer_request_status_v1',[org,client,actor,id(request)]);
+ const studentStatus=(request:number,actor=student)=>rpc('aura_nutrition_offer_decision_status_v1',[org,client,actor,id(request)]);
+ const cancel=(offer:string,actor=staff)=>rpc('aura_nutrition_offer_cancel_v1',[org,client,actor,offer]);
+ const decide=(offer:{offerId:string;sourceHash:string},req:number,expected:number,op='accept',actor=student)=>rpc('aura_nutrition_offer_decide_v1',[org,client,actor,offer.offerId,id(req),op,expected,offer.sourceHash]);
+ const own=()=>rpc('aura_student_nutrition_plan_read',[org,client]);
+ const login=async(n:number,age=0)=>{
+  await f.asUser(n);
+  const claims={sub:id(n),session_id:id(9500+n),exp:Math.floor(Date.now()/1000)+900,aal:'aal2',amr:[{method:'totp',timestamp:Math.floor(Date.now()/1000)-age}]};
+  await f.db.query("select set_config('request.jwt.claims',$1,false)",[JSON.stringify(claims)]);
+ };
+ try{
+  await syntheticAuth(f.db);const baseline=await historical(f.db);await install(f.db,files,baseline);
+  assert.equal((await entries(f.db)).length,23);
+  await nutritionAccess(f);
+  const recipe=await save(documentCommand(15001));
+  const recipePub=await save({...documentCommand(15002),documentId:recipe.documentId,expectedRevision:1,operation:'publish',body:null,reason:'Synthetic recipe publication'});
+  const body=planBody();body.meals[0].primary={source:'recipe',recipeId:recipe.documentId,revision:recipePub.revision};
+  const draft=await save({...documentCommand(15003,'plan'),body});
+  const publish=async(expected:number,request:number)=>save({...documentCommand(request,'plan'),documentId:draft.documentId,expectedRevision:expected,operation:'publish',body:null,reason:'Synthetic publication'});
+  const revise=async(expected:number,request:number)=>save({...documentCommand(request,'plan'),documentId:draft.documentId,expectedRevision:expected,body:{...body,title:'Synthetic plan '+expected},reason:'Synthetic revision'});
+  const firstPub=await publish(1,15004);
+  await f.db.exec('reset role;');
+  for(const n of [2,4,8,7]){
+   await f.db.query("insert into auth.mfa_factors(user_id,status,factor_type) values($1,'verified','totp')",[id(n)]);
+   await f.db.query("insert into auth.sessions(id,user_id,created_at,aal,factor_id) select $1,user_id,now(),'aal2',id from auth.mfa_factors where user_id=$2",[id(9500+n),id(n)]);
+  }
+  await f.db.query('insert into public.client_users(organization_id,client_id,user_id) values($1,$2,$3),($1,$4,$5)',[org,client,student,id(101),other]);
+  await f.db.query('insert into app_private.organization_security(organization_id,require_sensitive_aal2,revision,updated_by) values($1,true,1,$2)',[org,id(1)]);
+  await f.db.query('update public.client_users set linked_at=$1 where organization_id=$2 and client_id=$3 and user_id=$4',[linkedAt,org,client,student]);
+  // Test all four independent losses and re-grants, not just removing all rights.
+  const su=async(sql:string,args:unknown[]=[])=>{await f.db.exec('reset role;');return f.db.query(sql,args);};
+  const expectLost=async(old:{offerId:string;sourceHash:string},request:number)=>{
+   await login(4);assert.equal(await read(),null);await deny(decide(old,request,0),'PT409');
+  };
+  const make=async(request:number)=>{await login(2);const result=await create(draft.documentId,firstPub.revision,request);await login(4);const preview=await read();assert.equal(preview.offerId,result.offerId);return preview;};
+  const restore=async()=>{
+   await su("insert into public.staff_capabilities(organization_id,user_id,module,can_write) values($1,$2,'profile',true) on conflict do nothing",[org,staff]);
+   await su('insert into public.client_assignments(organization_id,client_id,user_id) values($1,$2,$3) on conflict do nothing',[org,client,staff]);
+   await su('insert into public.nutrition_capabilities(organization_id,user_id,can_write) values($1,$2,true) on conflict(organization_id,user_id) do update set can_write=true',[org,staff]);
+  };
+  const losses=[
+   ["update public.nutrition_capabilities set can_write=false where organization_id=$1 and user_id=$2",[org,staff]],
+   ["delete from public.client_assignments where organization_id=$1 and user_id=$2 and client_id=$3",[org,staff,client]],
+   ["delete from public.staff_capabilities where organization_id=$1 and user_id=$2 and module='profile'",[org,staff]],
+   ["delete from public.organization_members where organization_id=$1 and user_id=$2",[org,staff]]
+  ] as const;
+  for(let i=0;i<losses.length;i++){
+   const old=await make(17000+i*10);
+   await su(losses[i][0],[...losses[i][1]]);
+   await expectLost(old,17001+i*10);
+   await login(2);await deny(cancel(old.offerId));
+   if(i===3)await su("insert into public.organization_members(organization_id,user_id,role) values($1,$2,'coach')",[org,staff]);
+   await restore();
+   await expectLost(old,17002+i*10);
+   const invalidations=await su('select reason from app_private.nutrition_offer_authority_invalidations_v2 where offer_id=$1',[old.offerId]);
+   assert.deepEqual(invalidations.rows,[{reason:'authority_lost'}]);
+  }
+  // Another authorized professional may cancel an offer; unassigned cannot.
+  const old=await make(17100);
+  await login(7);await deny(cancel(old.offerId,id(7)));
+  await su('insert into public.client_assignments(organization_id,client_id,user_id) values($1,$2,$3)',[org,client,id(7)]);
+  await su("insert into public.staff_capabilities(organization_id,user_id,module,can_write) values($1,$2,'profile',true)",[org,id(7)]);
+  await su('insert into public.nutrition_capabilities(organization_id,user_id,can_write) values($1,$2,true)',[org,id(7)]);
+  await login(7);assert.deepEqual(await cancel(old.offerId,id(7)),{offerId:old.offerId,cancelled:true});
+  await login(4);assert.equal(await read(),null);await deny(decide(old,17101,0),'PT409');
+  await login(7);
+  const a=await create(draft.documentId,firstPub.revision,17102,student,id(7));
+  const b=await create(draft.documentId,firstPub.revision,17103,student,id(7));
+  assert.notEqual(a.offerId,b.offerId);assert.deepEqual(Object.keys(a).sort(),Object.keys(b).sort());
+  assert.deepEqual(await create(draft.documentId,firstPub.revision,17102,student,id(7)),{...a,replayed:true});
+  await login(4);const pending=await read();assert.equal(pending.offerId,b.offerId);
+  await deny(decide({...pending,offerId:a.offerId},17104,0),'PT409');
+  assert.equal((await decide(pending,17105,0)).personalRevision,1);
+  // New staff request behaves identically after acceptance; no receipt is read
+  // or exposed by the create/list/cancel contract.
+  await login(7);const afterAccept=await staffOffers(id(7));
+  const c=await create(draft.documentId,firstPub.revision,17106,student,id(7));
+  assert.notEqual(c.offerId,b.offerId);assert.deepEqual(Object.keys(c).sort(),Object.keys(b).sort());
+  assert.equal(c.replayed,false);
+  assert.ok(afterAccept.offers.every((x:any)=>!('accepted' in x)&&!('personalRevision' in x)));
+  await login(4);assert.equal((await own()).revision,1);
+  assert.equal((await decide(pending,17107,1,'withdraw')).personalRevision,2);
+  assert.equal((await own()).status,'withdrawn');
+  await login(7);const d=await create(draft.documentId,firstPub.revision,17108,student,id(7));
+  assert.notEqual(d.offerId,c.offerId);assert.deepEqual(Object.keys(d).sort(),Object.keys(b).sort());
+  await login(4);const latest=await read();assert.equal(latest.offerId,d.offerId);
+  assert.equal((await decide(latest,17109,2)).personalRevision,3);
+  assert.deepEqual(await decide(latest,17109,2),{offerId:d.offerId,operation:'accept',personalRevision:3,replayed:true});
+  await deny(decide(latest,17110,3),'PT409');
+  await deny(f.db.query('select * from app_private.nutrition_offer_authority_invalidations_v2'));
+  await f.db.exec('reset role;set role anon');await deny(read());await deny(f.db.query('select * from app_private.nutrition_offer_authority_invalidations_v2'));
+  await f.db.exec('reset role');
+  assert.deepEqual(await historical(f.db),baseline);
+  assert.equal((await entries(f.db)).length,23);
+  const surviving=await f.db.query<{id:string}>('select o.id from app_private.nutrition_plan_offers_v1 o where not exists(select 1 from app_private.nutrition_plan_offer_cancellations_v1 c where c.offer_id=o.id) and not exists(select 1 from app_private.nutrition_offer_authority_invalidations_v2 i where i.offer_id=o.id)');
+  assert.deepEqual(surviving.rows,[{id:d.offerId}]);
+ }finally{await f.db.close();}
+});
