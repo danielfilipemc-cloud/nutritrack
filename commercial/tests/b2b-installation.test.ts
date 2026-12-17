@@ -370,6 +370,13 @@ test('B2B nutrition offers enforce recipient consent, recent MFA, exact publicat
   assert.deepEqual(await historical(f.db),baseline);
   assert.equal((await f.db.query('select * from app_private.nutrition_plan_offer_receipts_v1')).rows.length,3);
   assert.equal((await f.db.query('select * from app_private.nutrition_personal_plan_versions')).rows.length,4);
+  // RN-03 reproduction: an ordinary Auth row deletion is blocked. Always
+  // rollback this synthetic probe even if a future schema permits deletion.
+  for(const user of [student,staff]){
+   await f.db.exec('begin;');
+   try{await deny(f.db.query('delete from auth.users where id=$1',[user]),'23503');}
+   finally{await f.db.exec('rollback;');}
+  }
  }finally{await f.db.close();}
 });
 
@@ -505,5 +512,53 @@ test('RN-01/RN-02: revoked authority is permanent for old offers; reissue does n
   assert.equal((await entries(f.db)).length,24);
   const surviving=await f.db.query<{id:string}>('select o.id from app_private.nutrition_plan_offers_v1 o where not exists(select 1 from app_private.nutrition_plan_offer_cancellations_v1 c where c.offer_id=o.id) and not exists(select 1 from app_private.nutrition_offer_authority_invalidations_v2 i where i.offer_id=o.id)');
   assert.deepEqual(surviving.rows,[{id:d.offerId}]);
+ }finally{await f.db.close();}
+});
+
+
+test('RN-03: read-only schema inventory discovers direct, transitive and unkeyed personal-data candidates',async()=>{
+ const files=await sources(true),f=await foundationFixture();
+ const sql=await readFile(new URL('../scripts/privacy-schema-inventory.sql',import.meta.url),'utf8');
+ type Row={relation:string;account_dependent:boolean;client_dependent:boolean;rls_enabled:boolean;
+  identity_candidates:string[];content_candidates:string[];outbound_fks:{target:string;deleteAction:string}[];
+  columns:{name:string;hasOutgoingFk:boolean}[];triggers:{name:string;definition:string}[]};
+ const inventory=async()=> (await f.db.query<Row>(sql)).rows;
+ const need=(rows:Row[],name:string)=>{const r=rows.find(x=>x.relation===name);assert.ok(r,name);return r;};
+ try{
+  await syntheticAuth(f.db);const baseline=await historical(f.db);
+  for(const [name,blob] of [
+   ['review/nutrition-plan-offer-v1.sql','efb1197c145f849eb2cf7cb4b89d9b5f2706ae13'],
+   ['review/nutrition-plan-offer-discovery-v1.sql','a4d385a5ee9b2d0731c22060666b04a8fa5d410e'],
+   ['review/nutrition-plan-offer-lifecycle-v2.sql','c4b9dba601c52df0efad2d158512865ae8365132']
+  ]) files.push(verifiedSource(name,blob,await readFile(new URL('../supabase/'+name,import.meta.url))));
+  await install(f.db,files,baseline);
+  const clientsBefore=(await f.db.query('select id from public.clients order by id')).rows;
+  await f.db.exec('begin read only;');
+  let rows:Row[];
+  try{rows=await inventory();assert.deepEqual(await inventory(),rows);}
+  finally{await f.db.exec('rollback;');}
+  const plan=need(rows,'app_private.nutrition_personal_plan_versions');
+  assert.equal(plan.account_dependent,true);assert.equal(plan.client_dependent,true);assert.equal(plan.rls_enabled,true);
+  assert.ok(plan.outbound_fks.some(x=>x.target==='auth.users'&&x.deleteAction==='NO ACTION'));
+  assert.ok(plan.content_candidates.includes('body'));assert.ok(plan.triggers.some(x=>/immutable/.test(x.name)));
+  const receipt=need(rows,'app_private.nutrition_plan_offer_receipts_v1');
+  assert.equal(receipt.account_dependent,true);
+  assert.ok(receipt.outbound_fks.some(x=>x.target==='app_private.nutrition_personal_plan_versions'));
+  assert.equal(need(rows,'app_private.nutrition_offer_authority_invalidations_v2').account_dependent,true);
+  assert.equal(need(rows,'app_private.training_versions_v1').account_dependent,true);
+  assert.equal(need(rows,'app_private.recovery_days_v1').account_dependent,true);
+  assert.equal(need(rows,'public.assessments').client_dependent,true);
+  const request=need(rows,'app_private.privacy_requests');
+  assert.ok(request.identity_candidates.includes('requested_by'));
+  assert.equal(request.columns.find(x=>x.name==='requested_by')?.hasOutgoingFk,false);
+  // Unanticipated stores must appear; do not rely on a frozen table whitelist.
+  await f.db.exec('begin;create table app_private.synthetic_unclassified_privacy_probe(subject_id uuid,body jsonb);');
+  try{const probe=need(await inventory(),'app_private.synthetic_unclassified_privacy_probe');
+   assert.equal(probe.account_dependent,false);assert.equal(probe.client_dependent,false);
+   assert.ok(probe.identity_candidates.includes('subject_id'));assert.ok(probe.content_candidates.includes('body'));
+  }finally{await f.db.exec('rollback;');}
+  assert.deepEqual(await inventory(),rows);
+  assert.deepEqual((await f.db.query('select id from public.clients order by id')).rows,clientsBefore);
+  assert.deepEqual(await historical(f.db),baseline);assert.equal((await entries(f.db)).length,23);
  }finally{await f.db.close();}
 });
