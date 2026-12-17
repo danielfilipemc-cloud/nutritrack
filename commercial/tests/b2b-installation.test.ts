@@ -380,7 +380,7 @@ test('RN-01/RN-02: revoked authority is permanent for old offers; reissue does n
  const discoveryPath='review/nutrition-plan-offer-discovery-v1.sql';
  files.push(verifiedSource(discoveryPath,'a4d385a5ee9b2d0731c22060666b04a8fa5d410e',await readFile(new URL('../supabase/'+discoveryPath,import.meta.url))));
  const lifecyclePath='review/nutrition-plan-offer-lifecycle-v2.sql';
- files.push(verifiedSource(lifecyclePath,'8b597c7e6496f600d4df08a8dc94bd24ed4d0c4d',await readFile(new URL('../supabase/'+lifecyclePath,import.meta.url))));
+ files.push(verifiedSource(lifecyclePath,'c4b9dba601c52df0efad2d158512865ae8365132',await readFile(new URL('../supabase/'+lifecyclePath,import.meta.url))));
  const rpc=async(name:string,args:unknown[])=>(await f.db.query<{x:any}>('select '+name+'('+args.map((_,i)=>'$'+(i+1)).join(',')+') x',args)).rows[0].x;
  const save=(c:unknown)=>rpc('aura_nutrition_document_save',[org,client,JSON.stringify(c)]);
  const linkedAt='2026-01-01T00:00:00Z';
@@ -448,6 +448,7 @@ test('RN-01/RN-02: revoked authority is permanent for old offers; reissue does n
   }
   // Another authorized professional may cancel an offer; unassigned cannot.
   const old=await make(17100);
+  await login(2);const single=await recipients();assert.deepEqual(single,{recipient:{recipientId:student,linkedAt:single.recipient.linkedAt,clientName:'Synthetic pupil A'}});assert.equal(Date.parse(single.recipient.linkedAt),Date.parse(linkedAt));
   await login(7);await deny(cancel(old.offerId,id(7)));
   await su('insert into public.client_assignments(organization_id,client_id,user_id) values($1,$2,$3)',[org,client,id(7)]);
   await su("insert into public.staff_capabilities(organization_id,user_id,module,can_write) values($1,$2,'profile',true)",[org,id(7)]);
@@ -459,25 +460,30 @@ test('RN-01/RN-02: revoked authority is permanent for old offers; reissue does n
   const b=await create(draft.documentId,firstPub.revision,17103,student,id(7));
   assert.notEqual(a.offerId,b.offerId);assert.deepEqual(Object.keys(a).sort(),Object.keys(b).sort());
   assert.deepEqual(await create(draft.documentId,firstPub.revision,17102,student,id(7)),{...a,replayed:true});
+  const beforeAccept=await staffOffers(id(7));assert.ok(beforeAccept.offers.every((x:any)=>x.documentTitle===body.title));
   await login(4);const pending=await read();assert.equal(pending.offerId,b.offerId);
   await deny(decide({...pending,offerId:a.offerId},17104,0),'PT409');
   assert.equal((await decide(pending,17105,0)).personalRevision,1);
   // New staff request behaves identically after acceptance; no receipt is read
   // or exposed by the create/list/cancel contract.
-  await login(7);const afterAccept=await staffOffers(id(7));
+  await login(7);const afterAccept=await staffOffers(id(7));assert.deepEqual(afterAccept,beforeAccept);
   const c=await create(draft.documentId,firstPub.revision,17106,student,id(7));
   assert.notEqual(c.offerId,b.offerId);assert.deepEqual(Object.keys(c).sort(),Object.keys(b).sort());
   assert.equal(c.replayed,false);
+  const beforeWithdraw=await staffOffers(id(7));
   assert.ok(afterAccept.offers.every((x:any)=>!('accepted' in x)&&!('personalRevision' in x)));
   await login(4);assert.equal((await own()).revision,1);
   assert.equal((await decide(pending,17107,1,'withdraw')).personalRevision,2);
   assert.equal((await own()).status,'withdrawn');
-  await login(7);const d=await create(draft.documentId,firstPub.revision,17108,student,id(7));
+  await login(7);assert.deepEqual(await staffOffers(id(7)),beforeWithdraw);const d=await create(draft.documentId,firstPub.revision,17108,student,id(7));
   assert.notEqual(d.offerId,c.offerId);assert.deepEqual(Object.keys(d).sort(),Object.keys(b).sort());
   await login(4);const latest=await read();assert.equal(latest.offerId,d.offerId);
   assert.equal((await decide(latest,17109,2)).personalRevision,3);
   assert.deepEqual(await decide(latest,17109,2),{offerId:d.offerId,operation:'accept',personalRevision:3,replayed:true});
   await deny(decide(latest,17110,3),'PT409');
+  assert.equal((await provenance()).sourceState,'available');
+  await login(2);await save({...documentCommand(17111,'plan'),documentId:draft.documentId,expectedRevision:2,operation:'withdraw',body:null,reason:'Synthetic safety withdrawal'});
+  await login(4);const withdrawnSource=await provenance();assert.equal(withdrawnSource.sourceState,'withdrawn');assert.equal(withdrawnSource.sourceAvailable,false);assert.equal(withdrawnSource.isCurrent,true);assert.equal((await own()).revision,3);
   await deny(f.db.query('select * from app_private.nutrition_offer_authority_invalidations_v2'));
   await f.db.exec('reset role;set role anon');await deny(read());await deny(f.db.query('select * from app_private.nutrition_offer_authority_invalidations_v2'));
   await f.db.exec('reset role');
