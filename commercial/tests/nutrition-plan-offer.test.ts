@@ -24,8 +24,9 @@ test('offer transport binds actor and scope, verifies both plan projections and 
  assert.deepEqual(pending?.personalBody,projection.body);
  assert.deepEqual(pending?.projected.recipeReferences,projection.recipeReferences);
  assert.deepEqual(calls[0],{name:'aura_nutrition_offer_read_v1',args:{p_org:scope.organizationId,p_client:scope.clientId,p_actor:scope.userId}});
- reply={...base,source,acceptedRevision:1,isCurrent:true,sourceAvailable:false};
+ reply={...base,source,acceptedRevision:1,isCurrent:true,sourceAvailable:false,sourceState:'withdrawn'};
  assert.equal((await student.accepted())?.sourceAvailable,false);
+ assert.equal((await student.accepted())?.sourceState,'withdrawn');
  reply={offerId,operation:'accept',personalRevision:1,replayed:false};
  assert.deepEqual(await student.decide(decision),reply);
  assert.deepEqual(calls.at(-1)?.args,{p_org:scope.organizationId,p_client:scope.clientId,p_actor:scope.userId,p_offer:offerId,p_request:requestId,p_operation:'accept',p_expected:0,p_source_hash:sourceHash});
@@ -60,16 +61,17 @@ test('offer transport fails closed on malformed preview, wrong receipt, denied s
 
 
 test('staff discovery verifies minimal projections, ordering and cursor and never accepts student fields',async()=>{
- const linkedAt='2026-01-01T00:00:00Z',recipient={recipientId:scope.userId,emailHint:'s***@e***',linkedAt};
- const row={offerId,recipientId:scope.userId,documentId,documentRevision:2,requestId,createdAt:linkedAt,cancelled:false,sourceAvailable:true};
- let reply:unknown={recipients:[recipient]};let calls=0;
+ const linkedAt='2026-01-01T00:00:00Z',recipient={recipientId:scope.userId,clientName:'Synthetic pupil A',linkedAt};
+ const row={offerId,recipientId:scope.userId,documentId,documentRevision:2,documentTitle:'Synthetic plan',requestId,createdAt:linkedAt,cancelled:false,sourceAvailable:true};
+ let reply:unknown={recipient};let calls=0;
  const client:NutritionRpcClient={rpc(){calls++;return {abortSignal:async()=>({data:reply,error:null})};}};
  const staff=createNutritionPlanOfferPort(client,actor,'staff');
- assert.deepEqual(await staff.recipients(),[recipient]);
- for(const bad of [{...recipient,emailHint:'student@example.invalid'},{...recipient,recipientId:actor.userId},{...recipient,linkedAt:'bad'},{...recipient,feedback:'private'}]){
-  reply={recipients:[bad]};await assert.rejects(staff.recipients(),kind('invalid-response'));
+ assert.deepEqual(await staff.recipient(),recipient);
+ reply={recipient:null};assert.equal(await staff.recipient(),null);
+ for(const bad of [{...recipient,emailHint:'student@example.invalid'},{...recipient,recipientId:actor.userId},{...recipient,linkedAt:'bad'},{...recipient,feedback:'private'},{...recipient,clientName:''}]){
+  reply={recipient:bad};await assert.rejects(staff.recipient(),kind('invalid-response'));
  }
- reply={recipients:[recipient,recipient]};await assert.rejects(staff.recipients(),kind('invalid-response'));
+ reply={recipient:[recipient,recipient]};await assert.rejects(staff.recipient(),kind('invalid-response'));
  reply={offers:[row],nextCursor:null};assert.deepEqual(await staff.staffOffers(),reply);
  for(const bad of [{...row,accepted:true},{...row,personalRevision:1},{...row,cancelled:'false'}]){
   reply={offers:[bad],nextCursor:null};await assert.rejects(staff.staffOffers(),kind('invalid-response'));
@@ -77,7 +79,7 @@ test('staff discovery verifies minimal projections, ordering and cursor and neve
  reply={offers:[row],nextCursor:offerId};await assert.rejects(staff.staffOffers(),kind('invalid-response'));
  reply={offers:[row],nextCursor:null};await assert.rejects(staff.staffOffers(offerId),kind('invalid-response'));
  const count=calls;const student=createNutritionPlanOfferPort(client,scope,'student');
- await assert.rejects(student.recipients(),kind('denied'));await assert.rejects(student.staffOffers(),kind('denied'));
+ await assert.rejects(student.recipient(),kind('denied'));await assert.rejects(student.staffOffers(),kind('denied'));
  assert.equal(calls,count);
 });
 
@@ -94,4 +96,19 @@ test('read-only receipt recovery is scoped, validates the exact revision and nev
  reply={offerId,operation:'accept',expectedRevision:0,personalRevision:2};await assert.rejects(student.decisionStatus(requestId),kind('invalid-response'));
  const count=calls.length;await assert.rejects(staff.decisionStatus(requestId),kind('denied'));await assert.rejects(student.offerStatus(requestId),kind('denied'));assert.equal(calls.length,count);
  assert.ok(calls.every(c=>c.name.endsWith('_status_v1')&&c.args.p_request===requestId));
+});
+
+
+test('accepted provenance requires an explicit consistent source lifecycle',async()=>{
+ let reply:unknown=null;
+ const client:NutritionRpcClient={rpc(){return {abortSignal:async()=>({data:reply,error:null})};}};
+ const student=createNutritionPlanOfferPort(client,scope,'student');
+ const common={...base,source,acceptedRevision:1,isCurrent:true};
+ for(const sourceState of ['available','withdrawn','superseded','authority_lost','cancelled']){
+  reply={...common,sourceState,sourceAvailable:sourceState==='available'};
+  assert.equal((await student.accepted())?.sourceState,sourceState);
+ }
+ for(const bad of [{...common,sourceAvailable:true},{...common,sourceState:'unknown',sourceAvailable:false},{...common,sourceState:'withdrawn',sourceAvailable:true}]){
+  reply=bad;await assert.rejects(student.accepted(),kind('invalid-response'));
+ }
 });
