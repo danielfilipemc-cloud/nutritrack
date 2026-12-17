@@ -3,7 +3,7 @@ import {useEffect,useRef,useState} from 'react';
 import {db} from '../lib/supabase';
 import {createPersonalPlanChanges,parsePlanChange,type PlanChange,type PlanEntry,type PlanChangeReceipt} from '../lib/nutrition-personal-plan-changes';
 import type {PersonalPlanScope,PersonalPlanState} from '../lib/nutrition-personal-plan';
-import {mealDraft,planBody,type MealDraft} from '../lib/nutrition-plan-editor';
+import {mealDraft,personalPlanBody,type MealDraft} from '../lib/nutrition-plan-editor';
 import {NutritionPersistenceError} from '../lib/nutrition-persistence';
 import NutritionPlanEditor from './NutritionPlanEditor';
 import NutritionUncertain from './NutritionUncertain';
@@ -20,7 +20,7 @@ export default function PersonalPlanControls({scope,plan,active,onSaved,onDirtyC
  function confirmed(c:PlanChange,r:PlanChangeReceipt){if(r.requestId!==c.requestId||r.kind!==c.operation||r.planRevision!==c.expectedRevision+(c.operation==='revise'?1:0))throw new NutritionPersistenceError('uncertain');if(c.operation==='revise')setDraft(null);else{setFeedback('');setFeedbackBase(null);}setUncertain(null);setAbandoned(false);setMessage(c.operation==='revise'?`Plano guardado · versão ${r.planRevision}. A versão anterior foi preservada.`:'Feedback guardado no teu histórico privado. Não foi enviada nenhuma mensagem.');setHistoryAttempt(v=>v+1);onSaved();}
  async function save(operation:PlanChange['operation']){
   if(!allowed||locked||!repo.current)return;let command:PlanChange;
-  try{command=parsePlanChange({contractVersion:1,requestId:crypto.randomUUID(),expectedRevision:operation==='revise'?draft?.base:feedbackBase??plan!.revision,operation,body:operation==='revise'&&draft?planBody(draft.title,draft.notes,draft.meals):null,comment:operation==='revise'?draft?.reason:feedback});}catch(e){setMessage(e instanceof Error?e.message:'Revê o formulário.');return;}
+  try{command=parsePlanChange({contractVersion:1,requestId:crypto.randomUUID(),expectedRevision:operation==='revise'?draft?.base:feedbackBase??plan!.revision,operation,body:operation==='revise'&&draft?personalPlanBody(draft.title,draft.notes,draft.meals):null,comment:operation==='revise'?draft?.reason:feedback});}catch(e){setMessage(e instanceof Error?e.message:'Revê o formulário.');return;}
   setBusy(true);setMessage('');try{const r=await repo.current.save(command);if(alive.current)confirmed(command,r);}catch(e){if(!alive.current)return;if(e instanceof NutritionPersistenceError&&e.kind==='conflict')setMessage('A versão mudou ou o pedido entrou em conflito. O teu rascunho foi preservado. Atualiza o plano e compara antes de substituir o rascunho.');else if(e instanceof NutritionPersistenceError&&e.kind==='denied')setMessage('Acesso recusado. Confirma o segundo fator e o vínculo da conta. O rascunho foi preservado.');else{setUncertain(command);setAbandoned(false);setMessage('A ligação falhou e o resultado ficou por confirmar. O rascunho foi preservado.');}}finally{if(alive.current)setBusy(false);}
  }
  async function check(){if(!uncertain||busy||!repo.current)return;const c=uncertain;setBusy(true);try{const r=await repo.current.status(c.requestId);if(!alive.current)return;if(r)confirmed(c,r);else setMessage('Ainda não existe recibo. Isto não confirma cancelamento. Não repitas o pedido; atualiza a consulta do recibo mais tarde.');}catch{if(alive.current)setMessage('Não foi possível confirmar o recibo. Verifica a ligação e o segundo fator. O pedido continua bloqueado para evitar duplicações.');}finally{if(alive.current)setBusy(false);}}
