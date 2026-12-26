@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import {execFileSync,spawn} from 'node:child_process';
 import {createHash,createHmac,randomBytes,randomUUID} from 'node:crypto';
-import {mkdir,readFile,writeFile} from 'node:fs/promises';
+import {mkdir,readFile,rm,writeFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import {createClient,type SupabaseClient} from '@supabase/supabase-js';
 import {createNutritionPlanOfferPort} from '../lib/nutrition-plan-offer';
@@ -13,7 +13,7 @@ import {assertOffersRuntime,offersContainer,offersGateway,offersTarget} from './
 import {offerSqlBundle} from './personal-offers-sources';
 import {manualDish,recipeDish,sha256Lf} from './personal-recipes-sources';
 const root=new URL('../.aura-integration/local-runtime/offers/',import.meta.url),app=new URL('../',import.meta.url);
-const boundFiles=['scripts/personal-offers-local.ts','scripts/personal-offers-sources.ts','scripts/personal-offers-safety.ts','scripts/personal-recipes-sources.ts','scripts/migration-bundle.ts','scripts/start-local-validation-wsl.sh','supabase/local-validation/config.toml','e2e/auth-personal-offers-local.spec.cjs','playwright.personal-offers-local.config.cjs','playwright.config.cjs','lib/nutrition-plan-offer.ts','lib/nutrition-plan-handoff.ts','lib/nutrition-document-command.ts','lib/nutrition-contract.ts','lib/nutrition-persistence.ts','lib/nutrition-request.ts','lib/nutrition-personal-plan.ts','components/PersonalMealPlan.tsx','app/aluno/page.tsx'];
+const boundFiles=['scripts/personal-offers-local.ts','scripts/personal-offers-sources.ts','scripts/personal-offers-safety.ts','scripts/personal-recipes-sources.ts','scripts/migration-bundle.ts','scripts/start-local-validation-wsl.sh','supabase/local-validation/config.toml','e2e/auth-personal-offers-local.spec.cjs','playwright.personal-offers-local.config.cjs','playwright.config.cjs','lib/nutrition-plan-offer.ts','lib/nutrition-plan-handoff.ts','lib/nutrition-document-command.ts','lib/nutrition-contract.ts','lib/nutrition-persistence.ts','lib/nutrition-request.ts','lib/nutrition-water-command.ts','lib/nutrition-personal-plan.ts','components/PersonalMealPlan.tsx','components/PersonalPlanControls.tsx','app/aluno/page.tsx'];
 const secrets:string[]=[],checks:string[]=[];
 let phase='guard',keeper:ReturnType<typeof spawn>|null=null;
 const pass=(name:string)=>{checks.push(name);console.log('PASS '+checks.length+': '+name);};
@@ -64,13 +64,21 @@ async function verifyInstalled(){
  assert.equal(marker.scope,'synthetic-local-offers');assert.deepEqual(marker.sources,sources);
  const registry=JSON.parse(sql('select jsonb_agg(to_jsonb(m) order by name) from app_private.aura_migrations m')) as {name:string;checksum:string}[];assert.equal(registry.length,19);
  for(const m of registry){assert.match(m.name,/^(schema\.sql|002_assessments\.sql|003_branding\.sql|migrations\/\d{14}_[a-z0-9_]+\.sql)$/);assert.equal(createHash('sha256').update(migrationSource(m.name,await readFile(new URL('supabase/'+m.name,app),'utf8'))).digest('hex'),m.checksum);}
- return sources;
+ return {sources,migrations:Object.fromEntries(registry.map(m=>[m.name,m.checksum]))};
+}
+/** Compares the text of each installed function with its last definition in the five delivery files. */
+async function installedFunctions(){
+ const wanted=new Map<string,string>();
+ for(const s of (await offerSqlBundle()).slice(20))for(const m of s.sql.matchAll(/create (?:or replace )?function (app_private|public)\.(\w+)\([\s\S]*?\sas (\$\w*\$)([\s\S]*?)\3/g))wanted.set(m[1]+'.'+m[2],m[4]);
+ const rows=JSON.parse(sql(`select jsonb_agg(jsonb_build_object('name',n.nspname||'.'||p.proname,'source',p.prosrc)) from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname||'.'||p.proname in (${[...wanted.keys()].map(k=>"'"+k+"'").join(',')})`)) as {name:string;source:string}[];
+ assert.equal(rows.length,wanted.size);for(const r of rows)assert.equal(r.source,wanted.get(r.name),r.name);
+ return rows.length;
 }
 type Actor={id:string;email:string;password:string;secret:string;client:SupabaseClient};
 type Failure={kind?:string;code?:string};
 const refused=async(promise:PromiseLike<unknown>,kind:string)=>{let error:Failure|null=null;try{await promise;}catch(e){error=e as Failure;}assert.ok(error,'Expected refusal: '+kind);assert.equal(error.kind,kind);};
 async function run(status:Record<string,string>){
- phase='installed-schema';const sqlSha256=await verifyInstalled();
+ phase='installed-schema';const {sources:sqlSha256,migrations:migrationSha256}=await verifyInstalled();
  assert.equal(sql("select count(*) from auth.users where email is null or email not like 'synthetic-offers-%@example.invalid'"),'0');
  const safeFetch:typeof fetch=(input,init)=>{const u=new URL(input instanceof Request?input.url:input.toString());assert.equal(u.origin,offersTarget);assert.ok(u.pathname.startsWith('/auth/v1/')||u.pathname.startsWith('/rest/v1/'));return fetch(input,{...init,redirect:'error'});};
  const key=status.PUBLISHABLE_KEY||status.ANON_KEY,options={auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false},global:{fetch:safeFetch}};
@@ -166,7 +174,6 @@ async function run(status:Record<string,string>){
  await refused(port(unassigned,unassigned.id,ca,'staff').cancel(o3.offerId),'denied');await refused(port(foreign,foreign.id,ca,'staff').cancel(o3.offerId),'denied');assert.equal((await pending()).offerId,o3.offerId);
  const cancelled=await staff.cancel(o3.offerId);assert.deepEqual(await staff.cancel(o3.offerId),cancelled);assert.equal(await student.pending(),null);await refused(decision(p3,'accept',1),'conflict');
  assert.deepEqual(await staff.cancel(o1.offerId),{offerId:o1.offerId,cancelled:true});assert.deepEqual(await own(),plan);
- pass('cancellation blocks acceptance, answers the same when repeated or already accepted, and does not touch the accepted copy');
 
  phase='6-student-withdrawal';
  await offer(main);const p4=await pending();list=await staff.staffOffers();
@@ -179,6 +186,10 @@ async function run(status:Record<string,string>){
  const edit=(expectedRevision:number,body:unknown)=>raw(a.client,'aura_student_nutrition_plan_change',{p_org:org,p_client:ca,p_command:{contractVersion:1,requestId:randomUUID(),expectedRevision,operation:'revise',body,comment:'Synthetic private edit'}});
  assert.equal((await edit(4,adjusted) as {planRevision:number}).planRevision,5);
  await refused(decision(p5,'withdraw',5),'conflict');await refused(decision(p5,'withdraw',4),'conflict');plan=await own();assert.equal(plan.revision,5);assert.deepEqual(plan.body,adjusted);
+ // This offer was accepted and is still active: cancelling it now must not reveal or change anything on the student side.
+ assert.equal((await student.accepted())?.sourceState,'available');assert.deepEqual(await staff.cancel(p5.offerId),{offerId:p5.offerId,cancelled:true});
+ assert.equal((await student.accepted())?.sourceState,'cancelled');assert.deepEqual(await own(),plan);
+ pass('cancellation blocks acceptance, answers the same when repeated or already accepted, and does not touch the accepted copy');
  pass('the professional sees the same list before and after the student accepts or withdraws, and cannot read receipts or the personal copy');
  pass('student withdrawal preserves history and is refused after a later personal edit');
 
@@ -245,14 +256,21 @@ async function run(status:Record<string,string>){
  const crossed=await overlap(linkLock,()=>edit(head,{...body,title:'Synthetic simultaneous edit'}),()=>decision(p12,'accept',head));
  const kinds=crossed.map(kindOf);assert.equal(crossed.filter(won).length,1,'Exactly one of edit and acceptance must win: '+kinds.join(', '));head++;assert.equal((await own()).revision,head);
  assert.ok(kinds.every(k=>['ok','conflict','PT409'].includes(k)),'Loser must receive a clean conflict: edit='+kinds[0]+', accept='+kinds[1]);
+ // Opposite arrival order: the acceptance holds the organization and the plan, then the edit arrives.
+ await offer(current);const p14=await pending(),opposite=await overlap(linkLock,()=>decision(p14,'accept',head),()=>edit(head,{...body,title:'Synthetic late edit'}));
+ assert.deepEqual(opposite.map(kindOf),['ok','PT409']);head++;assert.equal((await own()).revision,head);assert.deepEqual((await own()).body,p14.personalBody);
  versions=await history();assert.deepEqual(versions.map(v=>v.revision),Array.from({length:head},(_,i)=>i+1));
  assert.equal(sql(`select count(*) from app_private.nutrition_plan_offer_receipts_v1 r where r.organization_id=${uid(org)} and not exists(select 1 from app_private.nutrition_personal_plan_versions v where v.organization_id=r.organization_id and v.client_id=r.client_id and v.personal_user_id=r.recipient and v.revision=r.personal_revision)`),'0');
  pass('simultaneous accept and cancel, double acceptance, and acceptance with a personal edit leave a single coherent result');
 
  phase='9-ended-link-and-session';
  await offer(current);const p13=await pending();
+ // Access removed first: the waiting change is refused. The same link is then restored for the opposite order.
+ const revoke=()=>raw(owner.client,'aura_student_revoke',{p_org:org,p_client:ca}),lateEdit=await overlap(linkLock,revoke,()=>edit(head,{...body,title:'Synthetic edit after revocation'}));
+ assert.deepEqual(lateEdit.map(kindOf),['ok','42501']);sql(`update public.client_users set revoked_at=null where organization_id=${uid(org)} and client_id=${uid(ca)};`);
+ assert.equal((await own()).revision,head);assert.equal((await pending()).offerId,p13.offerId);
  // The student is saving a change when the owner removes access: both must finish, in order, without a deadlock.
- const crossedRevocation=await overlap(linkLock,()=>edit(head,{...body,title:'Synthetic edit during revocation'}),()=>raw(owner.client,'aura_student_revoke',{p_org:org,p_client:ca}));
+ const crossedRevocation=await overlap(linkLock,()=>edit(head,{...body,title:'Synthetic edit during revocation'}),revoke);
  assert.deepEqual(crossedRevocation.map(kindOf),['ok','ok']);head++;await refused(student.pending(),'denied');await refused(decision(p13,'accept',head),'denied');assert.equal(await staff.recipient(),null);
  sql(`update public.client_users set revoked_at=null,linked_at=statement_timestamp() where organization_id=${uid(org)} and client_id=${uid(ca)};`);assert.equal((await own()).revision,head);assert.equal(await student.pending(),null);await refused(decision(p13,'accept',head),'denied');await refused(offer(current),'conflict');
  const live=(await a.client.auth.getSession()).data.session!,stale=createClient(offersTarget,key,{...options,global:{fetch:safeFetch,headers:{Authorization:'Bearer '+live.access_token}}});secrets.push(live.access_token);
@@ -270,16 +288,17 @@ async function run(status:Record<string,string>){
  try{
   phase='browser-build';node([fileURLToPath(new URL('node_modules/next/dist/bin/next',app)),'build'],240000);
   phase='real-browser';node([fileURLToPath(new URL('node_modules/@playwright/test/cli.js',app)),'test','--config','playwright.personal-offers-local.config.cjs'],180000);
- }catch(e){await writeFile(new URL('browser.failure.private.log',directory),failureLog,{mode:0o600});throw e;}
- pass('the existing student page shows no plan before consent, the complete accepted plan with its recipe, and then the withdrawn state with history exported');
+ }catch(e){await writeFile(new URL('browser.failure.private.log',directory),failureLog,{mode:0o600});throw e;}finally{await rm(fixture,{force:true});}
+ pass('the existing student page shows no plan before consent, the accepted plan with its manual meal, frozen recipe and frozen alternative, and then the withdrawn state with history exported');
 
  phase='evidence';
  const wrappers=JSON.parse(sql("select jsonb_agg(jsonb_build_object('definer',p.prosecdef,'config',p.proconfig,'anon',has_function_privilege('anon',p.oid,'execute'),'authenticated',has_function_privilege('authenticated',p.oid,'execute'))) from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname like 'aura_nutrition_offer_%'"));
  assert.equal(wrappers.length,9);assert.ok(wrappers.every((p:any)=>!p.definer&&!p.anon&&p.authenticated&&p.config.includes('search_path=""')));
- pass('25 sources, including the lock order correction, match their identities; every public offer function runs with the caller rights, is closed to anonymous access and has a fixed search path');
- const evidence={scope:'synthetic-local-personal-offers',result:'PASS',apiUrl:offersTarget,migrationCount:19,sqlSha256,
+ const compared=await installedFunctions();assert.ok(compared>=20);
+ pass('source files match their reviewed identities; every function defined by the offer, frozen recipe and lock order files is installed with exactly that text; every public offer function runs with the caller rights, is closed to anonymous access and has a fixed search path');
+ const evidence={scope:'synthetic-local-personal-offers',result:'PASS',completedAt:new Date().toISOString(),apiUrl:offersTarget,migrationCount:19,migrationSha256,sqlSha256,
   filesSha256:Object.fromEntries(await Promise.all(boundFiles.map(async n=>[n,sha256Lf(await readFile(new URL(n,app),'utf8'))]))),checks,
-  limits:['synthetic local only; not cloud activation, upgrade of a populated installation or operational recovery','offer, accept, cancel and withdraw buttons are not mounted in the app and were not exercised in the browser','expired second factor is covered only by the in-memory rehearsal','organizations, clients and account links were seeded directly in the disposable database; professional rights, documents and offers used the real API','one overlap per arrival order, not a load test','not Safari, Firefox or real Android hardware']};
+  limits:['synthetic local only; not cloud activation, upgrade of a populated installation or operational recovery','offer, accept, cancel and withdraw buttons are not mounted in the app and were not exercised in the browser','expired second factor is covered only by the in-memory rehearsal','organizations, clients and account links were seeded directly in the disposable database, as were the thirty-day session preference and the restored links after revocation; professional rights, documents and offers used the real API','simultaneous requests: each forced once per tested arrival order (both orders for accept/cancel, accept/edit and revoke/edit); not a load test','identity of the first 20 sources comes from a local installation marker; only the functions of the five delivery files were read back from the database','not Safari, Firefox or real Android hardware']};
  const text=JSON.stringify(evidence,null,2)+'\n';for(const s of secrets)assert.ok(!text.includes(s));
  await writeFile(new URL('evidence.json',directory),text);await writeFile(new URL('docs/review/personal-offers-evidence.json',app),text);
  console.log('PASS: professional delivery with real local Auth, API and browser. No screenshots, traces or videos.');

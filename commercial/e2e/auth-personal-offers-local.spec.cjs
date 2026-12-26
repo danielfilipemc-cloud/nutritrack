@@ -40,6 +40,10 @@ test('student page shows nothing before consent, the complete accepted plan, the
   await expect(meal.getByText(dish.snapshot.notes,{exact:true})).toBeVisible();await expect(meal.getByText('Receita congelada · versão '+dish.revision,{exact:true})).toBeVisible();
   await expect(meal.getByRole('listitem')).toHaveCount(dish.snapshot.items.length);
   for(const [i,item] of dish.snapshot.items.entries())await expect(meal.getByRole('listitem').nth(i)).toHaveText(new RegExp('^'+item.label+'\\s*'+item.quantity.amount+'\\s*g$'));
+  const manual=fixture.expected.meals[0],first=plan.locator('article.aura-personal-plan-meal').filter({has:page.getByRole('heading',{name:manual.label,exact:true})});
+  await expect(first.getByRole('listitem')).toHaveCount(1);await expect(first.getByRole('listitem')).toHaveText(new RegExp('^'+manual.primary.items[0].label+'\\s*'+manual.primary.items[0].quantity.amount+'\\s*g$'));
+  const option=manual.alternatives[0];await first.getByRole('combobox').selectOption({label:option.label});await expect(first.getByRole('heading',{name:option.dish.snapshot.title,exact:true})).toBeVisible();await expect(first.getByText(option.dish.snapshot.notes,{exact:true})).toBeVisible();
+  for(const [i,item] of option.dish.snapshot.items.entries())await expect(first.getByRole('listitem').nth(i)).toHaveText(new RegExp('^'+item.label+'\\s*'+item.quantity.amount+'\\s*g$'));
   expect((await decide('withdraw',1)).personalRevision).toBe(2);await refresh();
   await expect(plan).toContainText('Este plano foi retirado. As versões anteriores são preservadas');await expect(plan.locator('article.aura-personal-plan-meal')).toHaveCount(0);
   const wait=page.waitForEvent('download');await plan.getByRole('button',{name:'Exportar plano e versões'}).click();const saved=JSON.parse(fs.readFileSync(await(await wait).path(),'utf8'));
