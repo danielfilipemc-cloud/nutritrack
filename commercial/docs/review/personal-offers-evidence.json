@@ -1,7 +1,7 @@
 {
   "scope": "synthetic-local-personal-offers",
   "result": "PASS",
-  "completedAt": "2026-12-26T21:27:30.973Z",
+  "completedAt": "2026-12-26T23:39:24.952Z",
   "apiUrl": "http://127.0.0.1:63321",
   "migrationCount": 19,
   "migrationSha256": {
@@ -54,7 +54,7 @@
     "review/nutrition-daily-meal-lock-order-v1.sql": "ae2aebb45bd1248a42d08b1c8770426261623cafdf5d8b5184f6a353528a4eec"
   },
   "filesSha256": {
-    "scripts/personal-offers-local.ts": "158d3d5df2d0bb89bf7d8bb635b4f0f9520cf2944f7b3d68bb184aecda0cf6e9",
+    "scripts/personal-offers-local.ts": "3619c0555cc8d7c252c5cb1f27d89749f7221631b02221fa603ed3272e00e59e",
     "scripts/personal-offers-sources.ts": "fe4fcec0ab73d3caaa62f69450a44f6e0ab38ceffe7bbd5dd2b3dc4503c59c37",
     "scripts/personal-offers-safety.ts": "f4db4a5c4ea0a8ef55627b085a5f979cc5b2e5b128b904aba26ca396c97ea92c",
     "scripts/personal-recipes-sources.ts": "f19c5e2738ea93cfc27b7a6a9cc2dd7e3382c19bc57bc227c6034f6991743a77",
@@ -98,6 +98,9 @@
     "losing nutrition, assignment or profile rights invalidates earlier offers permanently, even after the right returns; a newly authorised colleague can cancel",
     "simultaneous accept and cancel, double acceptance, and acceptance with a personal edit leave a single coherent result",
     "a meal saved under the daily session and a staff change to the same student record both finish in either arrival order, without a deadlock; a meal that waits for the archiving of the record is refused and leaves nothing",
+    "removing the assignment, the nutrition or profile right, the team membership, the student link or archiving the record at the same time as an acceptance both finish without a deadlock in either arrival order: removal first refuses the acceptance and writes nothing, acceptance first keeps one private copy; rights lost by the professional never revive the offer",
+    "after the professional loses the assignment, repeating the same acceptance returns the same receipt without a second copy, and the student can still withdraw the accepted plan",
+    "removals made directly in the tables: an unlinked student is refused; an acceptance does not wait for an uncommitted removal of the professional and the copy is then marked as having lost its authority; locking the organization row first makes that acceptance wait and be refused",
     "another student, another organization, a session without second factor, an ended session, a revoked link and anonymous requests are refused; revocation during a personal edit completes cleanly",
     "the existing student page shows no plan before consent, the accepted plan with its manual meal, frozen recipe and frozen alternative, and then the withdrawn state with history exported",
     "with the delivery buttons and two real sessions, the professional offers, reissues and cancels, and the student follows the link on the entry page, reviews, accepts and withdraws; an acceptance whose answer was lost is recovered by its receipt without a second request; the professional list is identical before and after acceptance; a revoked link clears the student page and removes the recipient and the offer button from the professional page",
@@ -108,8 +111,8 @@
     "delivery buttons exist only behind a flag that is off by default, on the professional nutrition page and the connected student page; the student entry page only links to them and does not say whether a delivery is waiting",
     "conflicts, uncertain offers and uncertain cancellations through the buttons are covered with simulated answers only",
     "expired second factor is covered only by the in-memory rehearsal",
-    "organizations, clients and account links were seeded directly in the disposable database, as were the thirty-day session preference and the restored links after revocation; professional rights, documents and offers used the real API",
-    "simultaneous requests: each forced once per tested arrival order (both orders for accept/cancel, accept/edit, revoke/edit and meal/record; archiving only before the meal); not a load test",
+    "organizations, clients and account links were seeded directly in the disposable database, as were the thirty-day session preference, the restored links after revocation (keeping the original link date, unlike a new invitation) and the restored team membership; professional rights, documents and offers used the real API",
+    "simultaneous requests: each forced once per tested arrival order (both orders for accept/cancel, accept/edit, revoke/edit, meal/record and accept against each of the six removals; archiving only before the meal; direct removals in one order); the database deadlock counter did not change; not a load test",
     "identity of the first 20 sources comes from a local installation marker; only the functions of the five delivery files and the corrected meal gate were read back from the database",
     "not Safari, Firefox or real Android hardware"
   ]

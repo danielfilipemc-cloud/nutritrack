@@ -10,7 +10,7 @@ test('offer rehearsal installs the 24 reviewed sources of the in-memory rehearsa
 // The rehearsal writes this file only after a real local PASS. Never edit its hashes by hand.
 test('offer evidence matches the executed runner, journey, SQL and transport, without credentials',async()=>{
  const e=JSON.parse(await readFile(new URL('../docs/review/personal-offers-evidence.json',import.meta.url),'utf8'));
- assert.equal(e.scope,'synthetic-local-personal-offers');assert.equal(e.result,'PASS');assert.equal(e.apiUrl,'http://127.0.0.1:63321');assert.equal(e.migrationCount,19);assert.equal(e.checks.length,14);
+ assert.equal(e.scope,'synthetic-local-personal-offers');assert.equal(e.result,'PASS');assert.equal(e.apiUrl,'http://127.0.0.1:63321');assert.equal(e.migrationCount,19);assert.equal(e.checks.length,17);
  assert.deepEqual(Object.keys(e.sqlSha256),offerSqlSources.map(([name])=>name));
  assert.equal(Object.keys(e.migrationSha256).length,19);assert.ok(Number.isFinite(Date.parse(e.completedAt)));
  for(const [name,digest] of Object.entries(e.migrationSha256))assert.equal(createHash('sha256').update(migrationSource(name,await readFile(new URL('../supabase/'+name,import.meta.url),'utf8'))).digest('hex'),digest,name);

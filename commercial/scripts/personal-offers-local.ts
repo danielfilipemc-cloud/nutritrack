@@ -78,7 +78,7 @@ type Actor={id:string;email:string;password:string;secret:string;client:Supabase
 type Failure={kind?:string;code?:string};
 const refused=async(promise:PromiseLike<unknown>,kind:string)=>{let error:Failure|null=null;try{await promise;}catch(e){error=e as Failure;}assert.ok(error,'Expected refusal: '+kind);assert.equal(error.kind,kind);};
 async function run(status:Record<string,string>){
- phase='installed-schema';const {sources:sqlSha256,migrations:migrationSha256}=await verifyInstalled();
+ phase='installed-schema';const deadlocks=()=>sql("select deadlocks||' since '||coalesce(stats_reset::text,'creation') from pg_stat_database where datname=current_database()"),deadlocksBefore=deadlocks();const {sources:sqlSha256,migrations:migrationSha256}=await verifyInstalled();
  assert.equal(sql("select count(*) from auth.users where email is null or email not like 'synthetic-offers-%@example.invalid'"),'0');
  const safeFetch:typeof fetch=(input,init)=>{const u=new URL(input instanceof Request?input.url:input.toString());assert.equal(u.origin,offersTarget);assert.ok(u.pathname.startsWith('/auth/v1/')||u.pathname.startsWith('/rest/v1/'));return fetch(input,{...init,redirect:'error'});};
  const key=status.PUBLISHABLE_KEY||status.ANON_KEY,options={auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false},global:{fetch:safeFetch}};
@@ -275,6 +275,60 @@ async function run(status:Record<string,string>){
  assert.deepEqual((await overlap(recordLock,()=>recordB('Synthetic pupil B',true),()=>mealB())).map(kindOf),['ok','42501']);assert.equal(mealsB(),2);await recordB('Synthetic pupil B');
  pass('a meal saved under the daily session and a staff change to the same student record both finish in either arrival order, without a deadlock; a meal that waits for the archiving of the record is refused and leaves nothing');
 
+ // Access is removed through the application while the student accepts, in both arrival orders.
+ phase='11-simultaneous-removal-accept';
+ let recordA=1;const archiveA=async(archived:boolean)=>{recordA=Number(await raw(owner.client,'aura_client_change',{p_org:org,p_client:ca,p_name:'Synthetic pupil A',p_archived:archived,p_revision:recordA}));};
+ const rejoin=async()=>{sql(`insert into public.organization_members(organization_id,user_id,role) values(${uid(org)},${uid(coach.id)},'coach');`);await profile(coach.id,true);await capability(coach.id,true);await assign(coach.id,ca,true);await assign(coach.id,cb,true);};
+ const relink=async()=>{sql(`update public.client_users set revoked_at=null where organization_id=${uid(org)} and client_id=${uid(ca)};`);};
+ const receipts=(o:{offerId:string})=>Number(sql(`select count(*) from app_private.nutrition_plan_offer_receipts_v1 where offer_id=${uid(o.offerId)} and operation='accept'`));
+ // `lost`: the offer itself is invalidated for good. The other two close the student's access; the offer returns only because the same link date is restored here.
+ const removals:{name:string;lost:boolean;remove:()=>Promise<unknown>;restore:()=>Promise<unknown>}[]=[
+  {name:'assignment',lost:true,remove:()=>assign(coach.id,ca,false),restore:()=>assign(coach.id,ca,true)},
+  {name:'nutrition',lost:true,remove:()=>capability(coach.id,false),restore:()=>capability(coach.id,true)},
+  {name:'profile',lost:true,remove:()=>profile(coach.id,false),restore:()=>profile(coach.id,true)},
+  {name:'member',lost:true,remove:()=>raw(owner.client,'aura_team_change',{p_org:org,p_user:coach.id,p_role:null}),restore:rejoin},
+  {name:'link',lost:false,remove:()=>raw(owner.client,'aura_student_revoke',{p_org:org,p_client:ca}),restore:relink},
+  {name:'archive',lost:false,remove:()=>archiveA(true),restore:()=>archiveA(false)},
+ ];
+ for(const x of removals)for(const removeFirst of [true,false]){
+  phase='11-simultaneous-removal-accept:'+x.name+(removeFirst?':removal-first':':acceptance-first');
+  await offer(current);const p=await pending(),accept=()=>decision(p,'accept',head);
+  const results=(await overlap(orgLock,removeFirst?x.remove:accept,removeFirst?accept:x.remove)).map(kindOf);
+  assert.deepEqual(results,removeFirst?['ok',x.lost?'conflict':'denied']:['ok','ok']);if(!removeFirst)head++;
+  assert.equal(receipts(p),removeFirst?0:1);
+  if(x.lost){assert.equal(await student.pending(),null);if(!removeFirst){const k=await student.accepted();assert.equal(k?.offerId,p.offerId);assert.equal(k?.sourceState,'authority_lost');assert.equal(k?.isCurrent,true);}}
+  else{await refused(student.pending(),'denied');await refused(student.accepted(),'denied');await refused(accept(),'denied');if(x.name==='link')await code(own(),'42501');}
+  await x.restore();const now=await own();assert.equal(now.revision,head);if(!removeFirst)assert.deepEqual(now.body,p.personalBody);
+  if(x.lost){assert.equal(await student.pending(),null);if(removeFirst)await refused(accept(),'conflict');else assert.equal((await student.accepted())?.sourceState,'authority_lost');}
+  else if(removeFirst)assert.equal((await pending()).offerId,p.offerId);else assert.equal((await student.accepted())?.sourceState,'available');
+  assert.equal(receipts(p),removeFirst?0:1);
+ }
+ pass('removing the assignment, the nutrition or profile right, the team membership, the student link or archiving the record at the same time as an acceptance both finish without a deadlock in either arrival order: removal first refuses the acceptance and writes nothing, acceptance first keeps one private copy; rights lost by the professional never revive the offer');
+
+ phase='12-after-lost-authority';
+ await offer(current);const p15=await pending(),lostAnswer=randomUUID(),given=await decision(p15,'accept',head,lostAnswer);head++;await assign(coach.id,ca,false);
+ assert.deepEqual(await decision(p15,'accept',head-1,lostAnswer),{...given,replayed:true});assert.equal(receipts(p15),1);assert.equal((await own()).revision,head);
+ assert.equal((await decision(p15,'withdraw',head)).personalRevision,head+1);head++;assert.equal((await own()).status,'withdrawn');await assign(coach.id,ca,true);
+ pass('after the professional loses the assignment, repeating the same acceptance returns the same receipt without a second copy, and the student can still withdraw the accepted plan');
+
+ // An administrator changing the tables by hand does not take the organization lock used by the application.
+ phase='13-direct-removal';
+ const memberRow=`organization_id=${uid(org)} and user_id=${uid(coach.id)}`,removeMember=`delete from public.organization_members where ${memberRow}`;
+ const held=(text:string)=>until(`select count(*) from pg_stat_activity where state='idle in transaction' and query like '${text}%'`,1);
+ await offer(current);const p16=await pending();let release=await hold(`update public.client_users set revoked_at=now() where organization_id=${uid(org)} and client_id=${uid(ca)}`),late:Promise<unknown>;
+ try{await held('update public.client_users');late=decision(p16,'accept',head);late.catch(()=>{});await blocked(1);}finally{await release();}
+ await refused(late,'denied');assert.equal(receipts(p16),0);await relink();assert.equal((await own()).revision,head);
+ // Uncommitted removal of the professional: the acceptance does not wait and counts as having arrived just before.
+ await offer(current);const p17=await pending();release=await hold(removeMember);
+ try{await held('delete from public.organization_members');assert.equal((await decision(p17,'accept',head)).personalRevision,head+1);head++;await held('delete from public.organization_members');assert.equal(sql(`select count(*) from public.organization_members where ${memberRow}`),'1');}finally{await release();}
+ assert.equal(sql(`select count(*) from public.organization_members where ${memberRow}`),'0');assert.equal(receipts(p17),1);assert.equal((await student.accepted())?.sourceState,'authority_lost');await rejoin();assert.equal((await student.accepted())?.sourceState,'authority_lost');
+ // The same removal after locking the organization row, as the application does, makes the acceptance wait and be refused.
+ await offer(current);const p18=await pending();release=await hold(orgLock+';'+removeMember);
+ try{await held('delete from public.organization_members');late=decision(p18,'accept',head);late.catch(()=>{});await blocked(1);}finally{await release();}
+ await refused(late,'conflict');assert.equal(receipts(p18),0);await rejoin();assert.equal((await own()).revision,head);assert.deepEqual((await own()).body,p17.personalBody);
+ assert.deepEqual((await history()).map(v=>v.revision),Array.from({length:head},(_,i)=>i+1));
+ pass('removals made directly in the tables: an unlinked student is refused; an acceptance does not wait for an uncommitted removal of the professional and the copy is then marked as having lost its authority; locking the organization row first makes that acceptance wait and be refused');
+
  phase='9-ended-link-and-session';
  await offer(current);const p13=await pending();
  // Access removed first: the waiting change is refused. The same link is then restored for the opposite order.
@@ -312,9 +366,10 @@ async function run(status:Record<string,string>){
  assert.equal(sql("select prosrc like '%if p_personal and app_private.participant_daily_allowed(p_org,p_client) then perform 1 from public.organizations where id=p_org for key share;else perform app_private.require_sensitive_session(p_org);end if;%' from pg_proc where oid='app_private.nutrition_meal_save_scoped(uuid,uuid,jsonb,boolean)'::regprocedure"),'t');
  const compared=await installedFunctions();assert.ok(compared>=20);
  pass('source files match their reviewed identities; every function defined by the offer, frozen recipe and lock order files is installed with exactly that text, and the meal function has the corrected daily session gate; every public offer function runs with the caller rights, is closed to anonymous access and has a fixed search path');
+ assert.equal(deadlocks(),deadlocksBefore,'The database recorded a deadlock during the rehearsal');
  const evidence={scope:'synthetic-local-personal-offers',result:'PASS',completedAt:new Date().toISOString(),apiUrl:offersTarget,migrationCount:19,migrationSha256,sqlSha256,
   filesSha256:Object.fromEntries(await Promise.all(boundFiles.map(async n=>[n,sha256Lf(await readFile(new URL(n,app),'utf8'))]))),checks,
-  limits:['synthetic local only; not cloud activation, upgrade of a populated installation or operational recovery','delivery buttons exist only behind a flag that is off by default, on the professional nutrition page and the connected student page; the student entry page only links to them and does not say whether a delivery is waiting','conflicts, uncertain offers and uncertain cancellations through the buttons are covered with simulated answers only','expired second factor is covered only by the in-memory rehearsal','organizations, clients and account links were seeded directly in the disposable database, as were the thirty-day session preference and the restored links after revocation; professional rights, documents and offers used the real API','simultaneous requests: each forced once per tested arrival order (both orders for accept/cancel, accept/edit, revoke/edit and meal/record; archiving only before the meal); not a load test','identity of the first 20 sources comes from a local installation marker; only the functions of the five delivery files and the corrected meal gate were read back from the database','not Safari, Firefox or real Android hardware']};
+  limits:['synthetic local only; not cloud activation, upgrade of a populated installation or operational recovery','delivery buttons exist only behind a flag that is off by default, on the professional nutrition page and the connected student page; the student entry page only links to them and does not say whether a delivery is waiting','conflicts, uncertain offers and uncertain cancellations through the buttons are covered with simulated answers only','expired second factor is covered only by the in-memory rehearsal','organizations, clients and account links were seeded directly in the disposable database, as were the thirty-day session preference, the restored links after revocation (keeping the original link date, unlike a new invitation) and the restored team membership; professional rights, documents and offers used the real API','simultaneous requests: each forced once per tested arrival order (both orders for accept/cancel, accept/edit, revoke/edit, meal/record and accept against each of the six removals; archiving only before the meal; direct removals in one order); the database deadlock counter did not change; not a load test','identity of the first 20 sources comes from a local installation marker; only the functions of the five delivery files and the corrected meal gate were read back from the database','not Safari, Firefox or real Android hardware']};
  const text=JSON.stringify(evidence,null,2)+'\n';for(const s of secrets)assert.ok(!text.includes(s));
  await writeFile(new URL('evidence.json',directory),text);await writeFile(new URL('docs/review/personal-offers-evidence.json',app),text);
  console.log('PASS: professional delivery with real local Auth, API and browser. No screenshots, traces or videos.');
