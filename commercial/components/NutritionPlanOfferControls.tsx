@@ -1,6 +1,6 @@
 'use client';
-// Candidate presentation only. Mount after SQL/Auth review, inside existing
-// scoped controllers. No direct DB access, new client, storage or implicit write.
+// Presentation only, mounted by the scoped offer panels behind NEXT_PUBLIC_AURA_PLAN_OFFERS.
+// No direct DB access, new client, storage or implicit write.
 import React from 'react';
 import type {createNutritionPlanOfferPort} from '../lib/nutrition-plan-offer';
 import type {DocumentVersion} from '../lib/nutrition-document-persistence';
@@ -13,10 +13,10 @@ type Pending=Awaited<ReturnType<Port['pending']>>;
 type Accepted=Awaited<ReturnType<Port['accepted']>>;
 type OfferInput=Omit<Parameters<Port['offer']>[0],'requestId'>;
 type DecisionInput=Omit<Parameters<Port['decide']>[0],'requestId'>;
-type StatusProps={busy:boolean;uncertainRequest:string|null;onCheckReceipt:()=>void;onReload:()=>void;message:string};
+type StatusProps={busy:boolean;uncertainRequest:string|null;onCheckReceipt:()=>void;onReload:()=>void;message:string;uncertainCancel?:boolean;abandoned?:boolean;onAbandon?:()=>void};
 const date=(v:string)=>new Intl.DateTimeFormat('pt-PT',{dateStyle:'short',timeStyle:'short'}).format(new Date(v));
-function Status({busy,uncertainRequest,onCheckReceipt,onReload,message}:StatusProps){
- return <><p role="status">{message}</p>{uncertainRequest&&<aside role="alert"><p>Resultado por confirmar. Não inicies outro pedido nem interpretes a ausência de recibo como recusa.</p><p>Referência: <code>{uncertainRequest}</code></p><button type="button" disabled={busy} onClick={onCheckReceipt}>Consultar recibo</button></aside>}<button type="button" className="outline" disabled={busy||!!uncertainRequest} onClick={onReload}>Atualizar entregas</button></>;
+function Status({busy,uncertainRequest,onCheckReceipt,onReload,message,uncertainCancel,abandoned,onAbandon}:StatusProps){
+ return <><p role="status">{message}</p>{uncertainRequest&&<aside role="alert"><p>Resultado por confirmar. Não inicies outro pedido nem interpretes a ausência de recibo como recusa.</p><p>Referência: <code>{uncertainRequest}</code></p><button type="button" disabled={busy} onClick={onCheckReceipt}>{uncertainCancel?'Verificar estado da entrega':'Consultar recibo'}</button>{onAbandon&&!abandoned&&<button type="button" className="outline" disabled={busy} onClick={()=>{if(window.confirm('Sair não cancela a operação no servidor. Guarda a referência e revê as entregas antes de repetir. Queres permitir a saída?'))onAbandon();}}>Permitir saída sem repetir</button>}{abandoned&&<p>Saída permitida. O pedido não foi cancelado e continua por confirmar nesta vista.</p>}</aside>}<button type="button" className="outline" disabled={busy||!!uncertainRequest} onClick={onReload}>Atualizar entregas</button></>;
 }
 function FrozenPortions({dish}:{dish:FrozenDish}){
  const items=dish.source==='manual'?dish.items:dish.snapshot.items;
@@ -50,11 +50,11 @@ export function NutritionStaffOfferControls(props:StatusProps&{
  </section>;
 }
 export function NutritionStudentOfferControls(props:StatusProps&{
- pending:Pending;accepted:Accepted;current:PersonalPlanState|null;ready:boolean;onDecision:(input:DecisionInput)=>void
+ pending:Pending;accepted:Accepted;current:PersonalPlanState|null;ready:boolean;draftOpen?:boolean;onDecision:(input:DecisionInput)=>void
 }){
- const {pending,accepted,current,ready,busy,uncertainRequest,onDecision}=props;
+ const {pending,accepted,current,ready,busy,uncertainRequest,draftOpen,onDecision}=props;
  const [confirmed,setConfirmed]=React.useState('');
- const blocked=!ready||busy||!!uncertainRequest||!current;
+ const blocked=!ready||busy||!!uncertainRequest||!current||!!draftOpen;
  const acceptKey=pending&&current?JSON.stringify(['accept',pending.offerId,pending.sourceHash,current.revision]):'';
  const withdrawKey=accepted&&current&&accepted.isCurrent&&current.status==='available'&&current.revision===accepted.acceptedRevision?JSON.stringify(['withdraw',accepted.offerId,accepted.sourceHash,current.revision]):'';
  function decide(operation:'accept'|'withdraw'){
@@ -65,10 +65,11 @@ export function NutritionStudentOfferControls(props:StatusProps&{
  return <section className="panel" aria-label="Planos disponibilizados" aria-busy={busy}>
   <h3>Planos disponibilizados pelo profissional</h3><p>És tu que decides se aceitas. O profissional não recebe acesso ao teu diário, alterações ou feedback privado.</p>
   <Status {...props}/>
+  {ready&&draftOpen&&(pending||withdrawKey)&&<p>Tens alterações ao plano ou feedback por guardar. Guarda ou descarta esse rascunho antes de aceitar ou retirar um plano. Se já não o conseguires ver, sai desta área e confirma que o descartas.</p>}
   {ready&&<>{pending?<article><p>Nova versão profissional {pending.documentRevision}.</p><PlanPreview body={pending.source}/>
    <p>{current?.revision? 'Aceitar cria uma nova versão do teu plano pessoal. As versões anteriores ficam no histórico.':'Aceitar cria o teu primeiro plano pessoal.'} Confirma os ingredientes, porções e notas antes de aceitar. A cópia pessoal conserva as receitas congeladas, incluindo os títulos, instruções e porções. Revê essas instruções antes de aceitar.</p>
    <fieldset disabled={blocked}><label><input type="checkbox" checked={!!acceptKey&&confirmed===acceptKey} onChange={e=>setConfirmed(e.target.checked?acceptKey:'')}/> Li esta versão e aceito criar uma nova versão do meu plano pessoal.</label><button type="button" disabled={!acceptKey||confirmed!==acceptKey} onClick={()=>decide('accept')}>Aceitar plano</button></fieldset></article>:<p>Sem novas entregas disponíveis.</p>}
-   {accepted&&<article><h4>Última referência aceite</h4><p>Publicação {accepted.documentRevision} · versão pessoal aceite {accepted.acceptedRevision}.</p>{accepted.sourceState==='withdrawn'?<aside role="alert"><strong>Atenção: o profissional retirou a publicação original.</strong><p>Não continues a utilizar este plano sem confirmar as instruções com o profissional. A cópia pessoal não foi apagada. {accepted.isCurrent?'Podes retirar a tua cópia abaixo.':'Já tens uma versão posterior: revê-a com o profissional antes de continuar.'}</p></aside>:<p>{accepted.sourceState==='available'?'A publicação original continua disponível.':accepted.sourceState==='superseded'?'A publicação original foi substituída por outra versão.':accepted.sourceState==='authority_lost'?'O profissional deixou de ter autorização para esta entrega.':'A disponibilização original foi cancelada.'} {!accepted.sourceAvailable&&'A cópia pessoal não foi apagada.'}</p>}<p>{accepted.isCurrent?'A cópia aceite ainda é a versão corrente.':'O teu plano já tem uma versão posterior.'}</p><details><summary>Consultar referência original</summary><PlanPreview body={accepted.source}/></details>
+   {accepted&&<article><h4>Última referência aceite</h4><p>Publicação {accepted.documentRevision} · versão pessoal aceite {accepted.acceptedRevision}.</p>{accepted.sourceState==='withdrawn'?<aside role="alert"><strong>Atenção: o profissional retirou a publicação original.</strong><p>Não continues a utilizar este plano sem confirmar as instruções com o profissional. A cópia pessoal não foi apagada. {accepted.isCurrent?'Podes retirar a tua cópia abaixo.':current?.status==='withdrawn'?'O teu plano pessoal já está retirado.':'Já tens uma versão posterior: revê-a com o profissional antes de continuar.'}</p></aside>:<p>{accepted.sourceState==='available'?'A publicação original continua disponível.':accepted.sourceState==='superseded'?'A publicação original foi substituída por outra versão.':accepted.sourceState==='authority_lost'?'O profissional deixou de ter autorização para esta entrega.':'A disponibilização original foi cancelada.'} {!accepted.sourceAvailable&&'A cópia pessoal não foi apagada.'}</p>}<p>{accepted.isCurrent?'A cópia aceite ainda é a versão corrente.':current?.status==='withdrawn'?'O teu plano pessoal está retirado; o histórico foi preservado.':'O teu plano já tem uma versão posterior.'}</p><details><summary>Consultar referência original</summary><PlanPreview body={accepted.source}/></details>
     {withdrawKey&&<fieldset disabled={blocked}><label><input type="checkbox" checked={confirmed===withdrawKey} onChange={e=>setConfirmed(e.target.checked?withdrawKey:'')}/> Confirmo a retirada desta cópia, mantendo o histórico.</label><button type="button" disabled={confirmed!==withdrawKey} onClick={()=>decide('withdraw')}>Retirar a minha cópia</button></fieldset>}
    </article>}</>}
  </section>;

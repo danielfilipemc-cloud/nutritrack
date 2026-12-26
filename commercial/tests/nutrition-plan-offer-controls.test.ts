@@ -6,6 +6,8 @@ import {NutritionStaffOfferControls,NutritionStudentOfferControls} from '../comp
 import {planBody,recipeBody} from './native-document-fixture';
 import {id} from './foundation-fixture';
 import {projectFrozenPlanForReview} from '../lib/nutrition-plan-handoff';
+import {combineGuards} from '../lib/connected-student-context';
+import {checkPublicEnvironment} from '../scripts/infrastructure-preflight';
 import type {DocumentVersion} from '../lib/nutrition-document-persistence';
 import type {PersonalPlanState} from '../lib/nutrition-personal-plan';
 import type {FrozenDish,PlanBody} from '../lib/nutrition-document-command';
@@ -61,4 +63,20 @@ test('first plan requires a confirmed empty state, not an unknown or unloaded pl
  assert.match(html,/<button[^>]*disabled[^>]*>Aceitar plano<\/button>/);
  const unknown=renderToStaticMarkup(createElement(NutritionStudentOfferControls,{...props,current:null}));
  assert.match(unknown,/<fieldset disabled/);
+});
+test('an unsaved plan draft blocks both decisions and explains why',()=>{
+ const html=renderToStaticMarkup(createElement(NutritionStudentOfferControls,{...common,ready:true,pending,accepted,current,draftOpen:true,onDecision:never}));
+ assert.match(html,/Guarda ou descarta esse rascunho antes de aceitar ou retirar/);assert.equal((html.match(/<fieldset disabled/g)||[]).length,2);
+});
+test('an uncertain cancellation asks for the delivery state, never promises a receipt',()=>{
+ const props={...common,ready:true,publication:null,recipient:null,offers:{offers:[],nextCursor:null},onOffer:never,onCancel:never,onMore:never,uncertainRequest:offerId,uncertainCancel:true,onAbandon:never};
+ const html=renderToStaticMarkup(createElement(NutritionStaffOfferControls,props));
+ assert.match(html,/Verificar estado da entrega/);assert.doesNotMatch(html,/Consultar recibo/);assert.match(html,/Permitir saída sem repetir/);
+ assert.match(renderToStaticMarkup(createElement(NutritionStaffOfferControls,{...props,abandoned:true})),/continua por confirmar nesta vista/);
+});
+test('guards of sections shown together never erase each other; pilot builds refuse the delivery flag',()=>{
+ const clean={dirty:false,pending:false};
+ assert.deepEqual(combineGuards({dirty:true,pending:false},clean),{dirty:true,pending:false});assert.deepEqual(combineGuards(clean,{dirty:true,pending:true}),{dirty:true,pending:true});assert.deepEqual(combineGuards(clean,clean),clean);
+ const refused=(value?:string)=>checkPublicEnvironment({AURA_RELEASE_PROFILE:'pilot',NEXT_PUBLIC_AURA_PLAN_OFFERS:value}).some(x=>x.code==='PLAN_OFFERS_NOT_APPROVED_FOR_PILOT');
+ assert.ok(refused('1'));assert.ok(refused('true'));assert.ok(!refused('0'));assert.ok(!refused());
 });

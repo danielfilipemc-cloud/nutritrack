@@ -1,4 +1,4 @@
-// Prepared transport only: not imported by the active app. All authority
+// Transport used only behind NEXT_PUBLIC_AURA_PLAN_OFFERS (off by default). All authority
 // remains in the reviewed SQL candidate. Preserve exact request IDs on retry.
 import {NutritionPersistenceError,type NutritionRpcClient} from './nutrition-persistence';
 import {nutritionRequest} from './nutrition-request';

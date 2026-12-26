@@ -1,0 +1,31 @@
+'use client';
+import {useCallback,useEffect,useRef,useState} from 'react';
+import type {StudentScope} from '../lib/authenticated-student-overview';
+import {combineGuards,type ConnectedGuard} from '../lib/connected-student-context';
+import NutritionStudentOfferPanel from './NutritionStudentOfferPanel';
+import PersonalMealPlan from './PersonalMealPlan';
+const clean:ConnectedGuard={dirty:false,pending:false};
+/** Places the deliveries above the unchanged personal plan. Both report unsaved work;
+ * neither report may erase the other's. */
+export default function StudentPlanWithOffers({scope,userId,active,onGuardChange}:{scope:StudentScope;userId:string;active:boolean;onGuardChange:(guard:ConnectedGuard)=>void}){
+ const guards=useRef({offer:clean,plan:clean});
+ const [draftOpen,setDraftOpen]=useState(false),[deciding,setDeciding]=useState(false),[planVersion,setPlanVersion]=useState(0),[reading,setReading]=useState(true);
+ // Pausing the plan for one render makes it read again without unmounting, so a draft survives.
+ useEffect(()=>{if(!reading)setReading(true);},[reading]);
+ const reread=useCallback(()=>setReading(false),[]);
+ const report=useCallback((part:'offer'|'plan',dirty:boolean,pending:boolean)=>{
+  const before=guards.current[part],open=dirty||pending;guards.current[part]={dirty,pending};
+  onGuardChange(combineGuards(guards.current.offer,guards.current.plan));
+  if(part==='offer'){setDeciding(open);return;}
+  setDraftOpen(open);
+  // A finished write may have changed the plan even when other text is still unsaved.
+  if(before.pending&&!pending||(before.dirty||before.pending)&&!open)setPlanVersion(n=>n+1);
+ },[onGuardChange]);
+ return <>
+  <NutritionStudentOfferPanel {...scope} userId={userId} active={active} planVersion={planVersion} draftOpen={draftOpen} onDecided={reread} onDenied={reread} onStateChange={(dirty,pending)=>report('offer',dirty,pending)}/>
+  {deciding&&<p>Os ajustes ao plano ficam bloqueados até o pedido acima estar confirmado.</p>}
+  <fieldset disabled={deciding} aria-label="Plano pessoal" style={{border:0,margin:0,padding:0,minWidth:0}}>
+   <PersonalMealPlan org={scope.organizationId} clientId={scope.clientId} userId={userId} active={active&&reading} onDirtyChange={(dirty,pending=false)=>report('plan',dirty,pending)}/>
+  </fieldset>
+ </>;
+}
