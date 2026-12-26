@@ -10,7 +10,7 @@ test('the correction only adds the organization lock, before every other lock of
  assert.ok(!/grant |revoke |create table|insert into public/i.test(fixed));
 });
 // One in-memory connection cannot overlap two requests: the deadlock itself is exercised by scripts/personal-offers-local.ts.
-test('all 25 sources install in order; the correction keeps owner, rights and behaviour of the student change',async()=>{
+test('the first 25 sources install in order; the correction keeps owner, rights and behaviour of the student change',async()=>{
  const f=await foundationFixture(),org=id(10),client=id(100),student=id(4);
  try{
   await f.db.exec('create table auth.sessions(id uuid primary key,user_id uuid,not_after timestamptz,created_at timestamptz,aal text,factor_id uuid);create table auth.mfa_factors(user_id uuid,status text,factor_type text,id uuid default gen_random_uuid());alter table auth.users add column banned_until timestamptz;');

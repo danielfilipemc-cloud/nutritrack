@@ -1,16 +1,16 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {readFile} from 'node:fs/promises';
 import {offerSqlBundle,offerSqlSources} from '../scripts/personal-offers-sources';import {sha256Lf} from '../scripts/personal-recipes-sources';
 import {createHash} from 'node:crypto';import {migrationSource} from '../scripts/migration-bundle';
-test('offer rehearsal installs the 24 reviewed sources of the in-memory rehearsal, then the lock order correction',async()=>{
- assert.equal((await offerSqlBundle()).length,25);assert.equal(new Set(offerSqlSources.map(([n])=>n)).size,25);
+test('offer rehearsal installs the 24 reviewed sources of the in-memory rehearsal, then the two lock order corrections',async()=>{
+ assert.equal((await offerSqlBundle()).length,26);assert.equal(new Set(offerSqlSources.map(([n])=>n)).size,26);
  const reviewed=await readFile(new URL('./b2b-installation.test.ts',import.meta.url),'utf8')+await readFile(new URL('../docs/review/aura-release-inventory.json',import.meta.url),'utf8');
- assert.equal(offerSqlSources[24][0],'review/nutrition-personal-plan-lock-order-v3.sql');
+ assert.equal(offerSqlSources[24][0],'review/nutrition-personal-plan-lock-order-v3.sql');assert.equal(offerSqlSources[25][0],'review/nutrition-daily-meal-lock-order-v1.sql');
  for(const [name,blob] of offerSqlSources.slice(0,24))assert.ok(reviewed.includes(blob),name);
 });
 // The rehearsal writes this file only after a real local PASS. Never edit its hashes by hand.
 test('offer evidence matches the executed runner, journey, SQL and transport, without credentials',async()=>{
  const e=JSON.parse(await readFile(new URL('../docs/review/personal-offers-evidence.json',import.meta.url),'utf8'));
- assert.equal(e.scope,'synthetic-local-personal-offers');assert.equal(e.result,'PASS');assert.equal(e.apiUrl,'http://127.0.0.1:63321');assert.equal(e.migrationCount,19);assert.equal(e.checks.length,13);
+ assert.equal(e.scope,'synthetic-local-personal-offers');assert.equal(e.result,'PASS');assert.equal(e.apiUrl,'http://127.0.0.1:63321');assert.equal(e.migrationCount,19);assert.equal(e.checks.length,14);
  assert.deepEqual(Object.keys(e.sqlSha256),offerSqlSources.map(([name])=>name));
  assert.equal(Object.keys(e.migrationSha256).length,19);assert.ok(Number.isFinite(Date.parse(e.completedAt)));
  for(const [name,digest] of Object.entries(e.migrationSha256))assert.equal(createHash('sha256').update(migrationSource(name,await readFile(new URL('../supabase/'+name,import.meta.url),'utf8'))).digest('hex'),digest,name);

@@ -1,7 +1,7 @@
 {
   "scope": "synthetic-local-personal-offers",
   "result": "PASS",
-  "completedAt": "2026-12-26T20:07:36.519Z",
+  "completedAt": "2026-12-26T21:27:30.973Z",
   "apiUrl": "http://127.0.0.1:63321",
   "migrationCount": 19,
   "migrationSha256": {
@@ -50,11 +50,12 @@
     "review/nutrition-plan-offer-discovery-v1.sql": "bf11659545afb3307c4aeb922ae0868d9fc6aef0499488eb7098b7c70b2d11a1",
     "review/nutrition-plan-offer-lifecycle-v2.sql": "081c72633729ed5a6db485cfda48e38bf10f9b1a4f17437571ddfea80cbb967e",
     "review/nutrition-personal-frozen-recipes-v2.sql": "e194db51807557345a7a4bfc9766682a9de51b4a305a3c04aab62a2783f57f05",
-    "review/nutrition-personal-plan-lock-order-v3.sql": "87e319911fcf9378292ea7246fb773d656d36f7274815d39a1105643d210bdcc"
+    "review/nutrition-personal-plan-lock-order-v3.sql": "87e319911fcf9378292ea7246fb773d656d36f7274815d39a1105643d210bdcc",
+    "review/nutrition-daily-meal-lock-order-v1.sql": "ae2aebb45bd1248a42d08b1c8770426261623cafdf5d8b5184f6a353528a4eec"
   },
   "filesSha256": {
-    "scripts/personal-offers-local.ts": "0c0c3388d73cfca3c2f018bb81680e1a89a327bf79b84a0be7965dc3f23db95c",
-    "scripts/personal-offers-sources.ts": "b37f0d19f259f43155b13a09157679743154273304cae861f75224107d8bd673",
+    "scripts/personal-offers-local.ts": "158d3d5df2d0bb89bf7d8bb635b4f0f9520cf2944f7b3d68bb184aecda0cf6e9",
+    "scripts/personal-offers-sources.ts": "fe4fcec0ab73d3caaa62f69450a44f6e0ab38ceffe7bbd5dd2b3dc4503c59c37",
     "scripts/personal-offers-safety.ts": "f4db4a5c4ea0a8ef55627b085a5f979cc5b2e5b128b904aba26ca396c97ea92c",
     "scripts/personal-recipes-sources.ts": "f19c5e2738ea93cfc27b7a6a9cc2dd7e3382c19bc57bc227c6034f6991743a77",
     "scripts/migration-bundle.ts": "13e28609a2d2c5999916dae673292b728696382c5fb389935f652375d8feba98",
@@ -96,10 +97,11 @@
     "a publication withdrawn by the professional reaches the student as withdrawn while the copy is kept; a superseded publication can no longer be accepted",
     "losing nutrition, assignment or profile rights invalidates earlier offers permanently, even after the right returns; a newly authorised colleague can cancel",
     "simultaneous accept and cancel, double acceptance, and acceptance with a personal edit leave a single coherent result",
+    "a meal saved under the daily session and a staff change to the same student record both finish in either arrival order, without a deadlock; a meal that waits for the archiving of the record is refused and leaves nothing",
     "another student, another organization, a session without second factor, an ended session, a revoked link and anonymous requests are refused; revocation during a personal edit completes cleanly",
     "the existing student page shows no plan before consent, the accepted plan with its manual meal, frozen recipe and frozen alternative, and then the withdrawn state with history exported",
     "with the delivery buttons and two real sessions, the professional offers, reissues and cancels, and the student follows the link on the entry page, reviews, accepts and withdraws; an acceptance whose answer was lost is recovered by its receipt without a second request; the professional list is identical before and after acceptance; a revoked link clears the student page and removes the recipient and the offer button from the professional page",
-    "source files match their reviewed identities; every function defined by the offer, frozen recipe and lock order files is installed with exactly that text; every public offer function runs with the caller rights, is closed to anonymous access and has a fixed search path"
+    "source files match their reviewed identities; every function defined by the offer, frozen recipe and lock order files is installed with exactly that text, and the meal function has the corrected daily session gate; every public offer function runs with the caller rights, is closed to anonymous access and has a fixed search path"
   ],
   "limits": [
     "synthetic local only; not cloud activation, upgrade of a populated installation or operational recovery",
@@ -107,8 +109,8 @@
     "conflicts, uncertain offers and uncertain cancellations through the buttons are covered with simulated answers only",
     "expired second factor is covered only by the in-memory rehearsal",
     "organizations, clients and account links were seeded directly in the disposable database, as were the thirty-day session preference and the restored links after revocation; professional rights, documents and offers used the real API",
-    "simultaneous requests: each forced once per tested arrival order (both orders for accept/cancel, accept/edit and revoke/edit); not a load test",
-    "identity of the first 20 sources comes from a local installation marker; only the functions of the five delivery files were read back from the database",
+    "simultaneous requests: each forced once per tested arrival order (both orders for accept/cancel, accept/edit, revoke/edit and meal/record; archiving only before the meal); not a load test",
+    "identity of the first 20 sources comes from a local installation marker; only the functions of the five delivery files and the corrected meal gate were read back from the database",
     "not Safari, Firefox or real Android hardware"
   ]
 }

@@ -1,4 +1,4 @@
-/** Offer rehearsal: the 24-source order and Git blob identities of tests/b2b-installation.test.ts, then the lock order correction. */
+/** Offer rehearsal: the 24-source order and Git blob identities of tests/b2b-installation.test.ts, then the two lock order corrections. */
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
@@ -29,6 +29,7 @@ export const offerSqlSources=[
  ['review/nutrition-plan-offer-lifecycle-v2.sql','b5562d63908d9003239314493b314b59b22e25aa'],
  ['review/nutrition-personal-frozen-recipes-v2.sql','2857f350ae22226fea91d7610135b5f5247b6cc4'],
  ['review/nutrition-personal-plan-lock-order-v3.sql','bbb0b976a7ecd2ecb20628333db30673b10b51cb'],
+ ['review/nutrition-daily-meal-lock-order-v1.sql','34a7258d14afce5d6bdb174f7e706a881bced26d'],
 ] as const;
 export async function offerSqlBundle(){
  return Promise.all(offerSqlSources.map(async([name,blob])=>{
