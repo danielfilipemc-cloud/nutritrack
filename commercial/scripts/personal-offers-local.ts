@@ -38,9 +38,9 @@ async function hold(lock:string){
  return async()=>{child.stdin.end('commit;\n');assert.equal(await closed,0);};
 }
 async function until(query:string,wanted:number){for(let i=0;i<25;i++){if(Number(sql(query))===wanted)return;await new Promise(r=>setTimeout(r,60));}throw Error('Lock synchronization failed');}
-const blocked=(n:number)=>until("select count(*) from pg_stat_activity where wait_event_type='Lock' and query like '%aura\\_%nutrition%'",n);
+const blocked=(n:number)=>until("select count(*) from pg_stat_activity where wait_event_type='Lock' and query like '%aura\\_%'",n);
 async function prepare(){
- phase='empty-sandbox';assert.equal(sql('select count(*) from auth.users'),'0');
+ phase='synthetic-sandbox';assert.equal(sql("select count(*) from auth.users where email is null or email not like 'synthetic-offers-%@example.invalid'"),'0');
  if(sql("select to_regclass('app_private.aura_migrations') is null")==='t'){
   phase='historical-migrations';sql(await migrationBundle({through:'20261016233912_sensitive_reads_aal2.sql'}));
   const old=sql('select jsonb_agg(to_jsonb(m) order by name) from app_private.aura_migrations m');sql(await migrationBundle());
@@ -48,10 +48,16 @@ async function prepare(){
  }
  assert.equal(sql('select count(*) from app_private.aura_migrations'),'19');
  const bundle=await offerSqlBundle();
- for(const s of bundle.slice(0,1))assert.equal(sql("select to_regclass('public.nutrition_water') is null"),'t',s.name+' must not be installed yet');
- phase='offer-sources';sql('begin;'+bundle.map(s=>`do $aura_step$begin raise notice 'installing ${s.name}';end$aura_step$;\n`+s.sql).join('\n')+'\ncommit;');sql("notify pgrst,'reload schema';");
- await writeFile(new URL('offers-prepared.json',root),JSON.stringify({scope:'synthetic-local-offers',sources:Object.fromEntries(bundle.map(s=>[s.name,s.sha256]))}),{mode:0o600});
- console.log('PASS: 19 historical migrations and 24 reviewed sources installed in the dedicated stack.');
+ // A stack prepared earlier keeps its verified prefix; only later sources are added.
+ const marker=new URL('offers-prepared.json',root);let installed:string[]=[];
+ if(sql("select to_regclass('public.nutrition_water') is null")!=='t'){
+  const old=JSON.parse(await readFile(marker,'utf8'));assert.equal(old.scope,'synthetic-local-offers');installed=Object.keys(old.sources);
+  assert.deepEqual(old.sources,Object.fromEntries(bundle.slice(0,installed.length).map(s=>[s.name,s.sha256])));
+ }
+ const missing=bundle.slice(installed.length);assert.ok(missing.length,'Every source is already installed');
+ phase='offer-sources';sql('begin;'+missing.map(s=>`do $aura_step$begin raise notice 'installing ${s.name}';end$aura_step$;\n`+s.sql).join('\n')+'\ncommit;');sql("notify pgrst,'reload schema';");
+ await writeFile(marker,JSON.stringify({scope:'synthetic-local-offers',sources:Object.fromEntries(bundle.map(s=>[s.name,s.sha256]))}),{mode:0o600});
+ console.log('PASS: 19 historical migrations; '+installed.length+' sources already present, '+missing.length+' installed now.');
 }
 async function verifyInstalled(){
  const sources=Object.fromEntries((await offerSqlBundle()).map(s=>[s.name,s.sha256])),marker=JSON.parse(await readFile(new URL('offers-prepared.json',root),'utf8'));
@@ -245,11 +251,13 @@ async function run(status:Record<string,string>){
 
  phase='9-ended-link-and-session';
  await offer(current);const p13=await pending();
- sql(`update public.client_users set revoked_at=now() where organization_id=${uid(org)} and client_id=${uid(ca)};`);await refused(student.pending(),'denied');await refused(decision(p13,'accept',head),'denied');assert.equal(await staff.recipient(),null);
- sql(`update public.client_users set revoked_at=null,linked_at=statement_timestamp() where organization_id=${uid(org)} and client_id=${uid(ca)};`);assert.equal(await student.pending(),null);await refused(decision(p13,'accept',head),'denied');await refused(offer(current),'conflict');
+ // The student is saving a change when the owner removes access: both must finish, in order, without a deadlock.
+ const crossedRevocation=await overlap(linkLock,()=>edit(head,{...body,title:'Synthetic edit during revocation'}),()=>raw(owner.client,'aura_student_revoke',{p_org:org,p_client:ca}));
+ assert.deepEqual(crossedRevocation.map(kindOf),['ok','ok']);head++;await refused(student.pending(),'denied');await refused(decision(p13,'accept',head),'denied');assert.equal(await staff.recipient(),null);
+ sql(`update public.client_users set revoked_at=null,linked_at=statement_timestamp() where organization_id=${uid(org)} and client_id=${uid(ca)};`);assert.equal((await own()).revision,head);assert.equal(await student.pending(),null);await refused(decision(p13,'accept',head),'denied');await refused(offer(current),'conflict');
  const live=(await a.client.auth.getSession()).data.session!,stale=createClient(offersTarget,key,{...options,global:{fetch:safeFetch,headers:{Authorization:'Bearer '+live.access_token}}});secrets.push(live.access_token);
  await port(stale,a.id,ca,'student').pending();assert.equal((await a.client.auth.signOut({scope:'global'})).error,null);await refused(port(stale,a.id,ca,'student').pending(),'denied');
- pass('another student, another organization, a session without second factor, an ended session, an ended link and anonymous requests are refused');
+ pass('another student, another organization, a session without second factor, an ended session, a revoked link and anonymous requests are refused; revocation during a personal edit completes cleanly');
 
  phase='browser-offer';
  const forB=await publishedPlan(cb,'Synthetic browser plan'),staffB=port(coach,coach.id,cb,'staff'),linkB=await staffB.recipient();assert.equal(linkB?.recipientId,b.id);
@@ -268,7 +276,7 @@ async function run(status:Record<string,string>){
  phase='evidence';
  const wrappers=JSON.parse(sql("select jsonb_agg(jsonb_build_object('definer',p.prosecdef,'config',p.proconfig,'anon',has_function_privilege('anon',p.oid,'execute'),'authenticated',has_function_privilege('authenticated',p.oid,'execute'))) from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname like 'aura_nutrition_offer_%'"));
  assert.equal(wrappers.length,9);assert.ok(wrappers.every((p:any)=>!p.definer&&!p.anon&&p.authenticated&&p.config.includes('search_path=""')));
- pass('24 reviewed sources match their identities; every public offer function runs with the caller rights, is closed to anonymous access and has a fixed search path');
+ pass('25 sources, including the lock order correction, match their identities; every public offer function runs with the caller rights, is closed to anonymous access and has a fixed search path');
  const evidence={scope:'synthetic-local-personal-offers',result:'PASS',apiUrl:offersTarget,migrationCount:19,sqlSha256,
   filesSha256:Object.fromEntries(await Promise.all(boundFiles.map(async n=>[n,sha256Lf(await readFile(new URL(n,app),'utf8'))]))),checks,
   limits:['synthetic local only; not cloud activation, upgrade of a populated installation or operational recovery','offer, accept, cancel and withdraw buttons are not mounted in the app and were not exercised in the browser','expired second factor is covered only by the in-memory rehearsal','organizations, clients and account links were seeded directly in the disposable database; professional rights, documents and offers used the real API','one overlap per arrival order, not a load test','not Safari, Firefox or real Android hardware']};
