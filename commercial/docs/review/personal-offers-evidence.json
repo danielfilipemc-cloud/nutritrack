@@ -1,7 +1,7 @@
 {
   "scope": "synthetic-local-personal-offers",
   "result": "PASS",
-  "completedAt": "2026-12-26T18:58:24.279Z",
+  "completedAt": "2026-12-26T20:07:36.519Z",
   "apiUrl": "http://127.0.0.1:63321",
   "migrationCount": 19,
   "migrationSha256": {
@@ -53,14 +53,14 @@
     "review/nutrition-personal-plan-lock-order-v3.sql": "87e319911fcf9378292ea7246fb773d656d36f7274815d39a1105643d210bdcc"
   },
   "filesSha256": {
-    "scripts/personal-offers-local.ts": "84a55d8e76f0650649bfe9f6bc2656c43fbdd103336f11888f86bfcf0558e0af",
+    "scripts/personal-offers-local.ts": "0c0c3388d73cfca3c2f018bb81680e1a89a327bf79b84a0be7965dc3f23db95c",
     "scripts/personal-offers-sources.ts": "b37f0d19f259f43155b13a09157679743154273304cae861f75224107d8bd673",
     "scripts/personal-offers-safety.ts": "f4db4a5c4ea0a8ef55627b085a5f979cc5b2e5b128b904aba26ca396c97ea92c",
     "scripts/personal-recipes-sources.ts": "f19c5e2738ea93cfc27b7a6a9cc2dd7e3382c19bc57bc227c6034f6991743a77",
     "scripts/migration-bundle.ts": "13e28609a2d2c5999916dae673292b728696382c5fb389935f652375d8feba98",
     "scripts/start-local-validation-wsl.sh": "f080f1bd419c050bcf782d27eaa3f1c6eb6524fde9c2ec6c94ed9890fce944cf",
     "supabase/local-validation/config.toml": "78a714bfe67a2cf62b3746a53a1e59de37981b23ee710fff65ac02c527bfad19",
-    "e2e/auth-personal-offers-local.spec.cjs": "c7b57a0185fcb4531f26bd4565e18de988ff73e38fe54099190ec726e71f2d2d",
+    "e2e/auth-personal-offers-local.spec.cjs": "4d9c2b36ec78ba1d638c8212044e1074ee77753301e5ca88582a039ccbb159e8",
     "playwright.personal-offers-local.config.cjs": "b86a51ca9b3fd5626d71f07e0c8c9b295d0d2411f0a997f30e60bb0af33a9b8c",
     "playwright.config.cjs": "f2ee87d6bc048cd4e2e3ff3aec039a8e5e6daa3c02e08a27e4c90aca77fd41ee",
     "lib/nutrition-plan-offer.ts": "962a182587ddd19a84cc68284ee4ab8b8be2b94787abee0cf05a561be6f50e73",
@@ -77,11 +77,14 @@
     "components/NutritionPlanOfferControls.tsx": "3308138ce9fea6e7dc197ac7a8182550f3138145e4367f795fc3cd13c330d30a",
     "components/NutritionStaffOfferPanel.tsx": "c2084edf692cc330bf46b28503d7548b34dd71e5eac2f66c45c41400c0199371",
     "components/NutritionStudentOfferPanel.tsx": "8f197560a9dea1467b90e0625043fd9d2bf18f713eea56be9c020ec7abddb77c",
-    "components/StudentPlanWithOffers.tsx": "70c03e0d621ee6e020af1d32a779a4e23a82e719101b7774404ab1fbd1c85b01",
+    "components/StudentPlanWithOffers.tsx": "d3e931ce4e55b5948457bb95e1557d4c1caad08be6d92dfe9528a41c13d9fca6",
     "components/NutritionDocumentsWorkspace.tsx": "ed14c3116e76d6616b6514fafb3ebf784a2b836898c8ccdeb0b89bcdc5091651",
-    "components/ConnectedStudentWorkspace.tsx": "e78f2ba01c48a9d8841d16f8513e736faebe630cc18170f23e320fd8bb32767c",
+    "components/ConnectedStudentWorkspace.tsx": "aa0453a685a9a49c1351981dcc23479693d6e3adc17e4ff45d6ad2eed2bbd029",
     "lib/connected-student-context.ts": "07716fa1e14da1634d26c099f80e21bbc1162eefe734a7e8171e62a68dde10d5",
-    "lib/use-nutrition-resource.ts": "aad0221a11a260f2dfd053162c780dc519a93cd9259d6e9614492e8eafa4809f"
+    "lib/use-nutrition-resource.ts": "aad0221a11a260f2dfd053162c780dc519a93cd9259d6e9614492e8eafa4809f",
+    "app/aluno/layout.tsx": "2b8cf997e31bc501c402908405e7a709b5a45f553ab72a0f14cd8f053340c8de",
+    "components/StudentOffersEntry.tsx": "5437dfec3a059f7e9d789feca04952ae8635a52090304739f6c2bb5ffa01f246",
+    "lib/student-plan-offers.ts": "9b17de2016bf19866405a15238f2cfb8b9b574684cc9cb27aeb4c699b840fe27"
   },
   "checks": [
     "only the authorised professional can offer, only to the linked student and only the published version; repeating the same request does not duplicate it",
@@ -95,12 +98,12 @@
     "simultaneous accept and cancel, double acceptance, and acceptance with a personal edit leave a single coherent result",
     "another student, another organization, a session without second factor, an ended session, a revoked link and anonymous requests are refused; revocation during a personal edit completes cleanly",
     "the existing student page shows no plan before consent, the accepted plan with its manual meal, frozen recipe and frozen alternative, and then the withdrawn state with history exported",
-    "with the delivery buttons and two real sessions, the professional offers, reissues and cancels, and the student reviews, accepts and withdraws; an acceptance whose answer was lost is recovered by its receipt without a second request; the professional list is identical before and after acceptance; a revoked link clears the student page and removes the recipient and the offer button from the professional page",
+    "with the delivery buttons and two real sessions, the professional offers, reissues and cancels, and the student follows the link on the entry page, reviews, accepts and withdraws; an acceptance whose answer was lost is recovered by its receipt without a second request; the professional list is identical before and after acceptance; a revoked link clears the student page and removes the recipient and the offer button from the professional page",
     "source files match their reviewed identities; every function defined by the offer, frozen recipe and lock order files is installed with exactly that text; every public offer function runs with the caller rights, is closed to anonymous access and has a fixed search path"
   ],
   "limits": [
     "synthetic local only; not cloud activation, upgrade of a populated installation or operational recovery",
-    "delivery buttons exist only behind a flag that is off by default, on the professional nutrition page and the connected student page; the simple student page has no buttons and no link to them",
+    "delivery buttons exist only behind a flag that is off by default, on the professional nutrition page and the connected student page; the student entry page only links to them and does not say whether a delivery is waiting",
     "conflicts, uncertain offers and uncertain cancellations through the buttons are covered with simulated answers only",
     "expired second factor is covered only by the in-memory rehearsal",
     "organizations, clients and account links were seeded directly in the disposable database, as were the thirty-day session preference and the restored links after revocation; professional rights, documents and offers used the real API",

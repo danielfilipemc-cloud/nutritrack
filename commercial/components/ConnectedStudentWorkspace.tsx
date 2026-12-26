@@ -19,6 +19,7 @@ import StudentToday from './StudentToday';
 import NutritionWorkspace from './NutritionWorkspace';
 import PersonalMealPlan from './PersonalMealPlan';
 import StudentPlanWithOffers from './StudentPlanWithOffers';
+import {planAreaHash,studentPlanOffersEnabled} from '../lib/student-plan-offers';
 import {useDraftNavigation} from '../lib/use-draft-navigation';
 import StudentModuleNavigation from './StudentModuleNavigation';
 import type {StudentArea} from '../lib/experience-navigation';
@@ -33,7 +34,9 @@ const checkinEnabled=process.env.NEXT_PUBLIC_AURA_CHECKIN==='1';
 const connectEnabled=process.env.NEXT_PUBLIC_AURA_CONNECT==='1';
 const todayEnabled=process.env.NEXT_PUBLIC_AURA_TODAY==='1';
 const planEnabled=todayEnabled&&process.env.NEXT_PUBLIC_AURA_PERSONAL_PLAN==='1';
-const offersEnabled=planEnabled&&process.env.NEXT_PUBLIC_AURA_PLAN_OFFERS==='1';
+const offersEnabled=planEnabled&&studentPlanOffersEnabled;
+// Rendered only after the session check in the browser, so the address is available.
+const firstArea=():Area=>offersEnabled&&window.location.hash===planAreaHash?'plan':todayEnabled?'today':'training';
 const clean=():ConnectedGuard=>({dirty:false,pending:false});
 export default function ConnectedStudentWorkspace(){
  const [status,setStatus]=useState<Status>('checking'),[attempt,setAttempt]=useState(0),[scopes,setScopes]=useState<StudentScope[]>([]),[choice,setChoice]=useState(''),[context,setContext]=useState<Context|null>(null),[warning,setWarning]=useState('');
@@ -101,6 +104,7 @@ export default function ConnectedStudentWorkspace(){
   {status==='checking'&&<p role="status">A verificar sessão e acompanhamento…</p>}
   {status==='choose'&&<p>Seleciona um acompanhamento.</p>}
   {status==='empty'&&<p>Não tens um acompanhamento ativo nesta conta.</p>}
+  {status==='denied'&&studentPlanOffersEnabled&&<p>Se ainda não confirmaste o segundo fator nesta sessão, <a href="/seguranca">confirma-o em Segurança</a>.</p>}
   {status==='denied'&&<><p role="alert">Não foi possível confirmar o acesso. Verifica a sessão e tenta novamente. Nenhuma gravação é confirmada por esta mensagem.</p>{context&&<button type="button" className="outline" onClick={()=>{if(window.confirm('Abandonar o contexto local? Uma operação sem confirmação poderá ter sido gravada; consulta o histórico antes de repetir.'))clear();}}>Abandonar contexto local</button>}</>}
   {context&&<div hidden={status!=='ready'} className={status!=='ready'?'aura-connected-hidden':undefined}><ConnectedModules key={context.generation} context={context} onGuardChange={notify} authorized={status==='ready'} revalidation={attempt}/></div>}
  </main>;
@@ -108,7 +112,9 @@ export default function ConnectedStudentWorkspace(){
 function ConnectedModules({context,onGuardChange,authorized,revalidation}:{context:Context;onGuardChange:(g:ConnectedGuard)=>void;authorized:boolean;revalidation:number}){
  const {scope,userId,day}=context,identityKey=userId+':'+studentScopeKey(scope);
  const ports=useMemo(()=>db?createStudentModuleTransports(db,scope,userId):null,[scope,userId]);
- const [area,setArea]=useState<Area>(todayEnabled?'today':'training'),[plans,setPlans]=useState<ReturnType<typeof parseStudentTrainingPlans>|null>(null),[planId,setPlanId]=useState<string|null>(null),[loading,setLoading]=useState(true),[attempt,setAttempt]=useState(0),[message,setMessage]=useState('');
+ const [area,setArea]=useState<Area>(firstArea),[plans,setPlans]=useState<ReturnType<typeof parseStudentTrainingPlans>|null>(null),[planId,setPlanId]=useState<string|null>(null),[loading,setLoading]=useState(true),[attempt,setAttempt]=useState(0),[message,setMessage]=useState('');
+ // The address only chooses the first area once: later reloads follow the usual start.
+ useEffect(()=>{if(offersEnabled&&window.location.hash===planAreaHash)window.history.replaceState(window.history.state,'',window.location.pathname+window.location.search);},[]);
  const guard=useRef<ConnectedGuard>(clean());
  useDraftNavigation(()=>area==='nutrition'||area==='plan'?guard.current:clean(),()=>setMessage('Resolve primeiro a gravação pendente.'));
  const notify=useCallback((g:ConnectedGuard)=>{guard.current=g;onGuardChange(g);},[onGuardChange]);

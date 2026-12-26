@@ -6,8 +6,8 @@ const food=(label,g)=>({label,source:'manual',quantity:{amount:g,unit:'g'},compo
 const body=(title='Plano entregue fictício')=>({title,notes:'Notas fictícias',meals:[{id:id(8010),label:'Almoço fictício',time:'13:00',primary:{source:'manual',items:[food('Arroz fictício',100)]},alternatives:[]}]});
 const denied=r=>reply(r,{code:'42501'},403),conflict=r=>reply(r,{code:'PT409'},409);
 /** Offer list newest first, as the server returns it. */
-async function staff(page,{offers=[],plans=true}={}){
- await fixture(page);const s={offers,calls:{},fail:{},receipts:new Map(),write:true,revoked:false,published:true};const count=n=>{s.calls[n]=(s.calls[n]||0)+1;};
+async function staff(page,{offers=[],plans=true,write=true}={}){
+ await fixture(page);const s={offers,calls:{},fail:{},receipts:new Map(),write,revoked:false,published:true};const count=n=>{s.calls[n]=(s.calls[n]||0)+1;};
  const rpc=(name,handler)=>page.route('**/rpc/'+name,r=>{count(name);const a=r.request().postDataJSON();expect(a.p_org).toBe(A);expect(a.p_client).toBe(C);if(name.includes('offer'))expect(a.p_actor).toBe(U);return s.revoked?denied(r):handler(r,a);});
  await page.route('**/rest/v1/nutrition_capabilities?*',r=>reply(r,{can_write:s.write}));
  await rpc('aura_nutrition_diary',r=>reply(r,{meals:[],nextCursor:null}));
@@ -31,10 +31,11 @@ async function staff(page,{offers=[],plans=true}={}){
  return s;
 }
 const row=(offerId,requestId,at)=>({offerId,recipientId:S,documentId:P,documentRevision:2,documentTitle:'Plano entregue fictício',requestId,createdAt:new Date(at).toISOString(),cancelled:false,sourceAvailable:true});
-async function student(page,{two=false,revision=0}={}){
- await fixture(page);const s={calls:{},fail:null,revoked:false,revision,status:revision?'available':'none',current:revision?body('Plano pessoal anterior'):null,offer:{offerId:id(8901),title:'Plano entregue fictício'},accepted:null,receipts:new Map(),hold:null};
+async function student(page,{two=false,revision=0,start=connected,linked=true}={}){
+ await fixture(page);const s={calls:{},links:0,linkFault:false,allowed:true,fail:null,revoked:false,revision,status:revision?'available':'none',current:revision?body('Plano pessoal anterior'):null,offer:{offerId:id(8901),title:'Plano entregue fictício'},accepted:null,receipts:new Map(),hold:null};
  const count=n=>{s.calls[n]=(s.calls[n]||0)+1;};
- await page.route('**/rest/v1/client_users**',r=>reply(r,s.revoked?[]:[{organization_id:A,client_id:C,user_id:U,revoked_at:null},...(two?[{organization_id:B,client_id:D,user_id:U,revoked_at:null}]:[])]));
+ await page.route('**/rpc/aura_student_session_requirement',r=>reply(r,{mode:'recent',satisfied:s.allowed,sessionExpiresAt:null,reason:s.allowed?'none':'mfa-required',maximumDays:null}));
+ await page.route('**/rest/v1/client_users**',r=>{s.links++;if(s.linkFault)return reply(r,{code:'XX000'},500);return reply(r,s.revoked||!linked?[]:[{organization_id:A,client_id:C,user_id:U,revoked_at:null,...(decodeURIComponent(r.request().url()).includes('clients(')?{clients:{full_name:'Conta fictícia'}}:{})},...(two?[{organization_id:B,client_id:D,user_id:U,revoked_at:null}]:[])]);});
  const rpc=(name,handler)=>page.route('**/rpc/'+name,r=>{count(name);return s.revoked?denied(r):handler(r,r.request().postDataJSON());});
  await rpc('aura_student_training_plans_v1',r=>reply(r,{planIds:[],hasMore:false}));
  await rpc('aura_student_nutrition_plan_read',(r,a)=>reply(r,a.p_client===C?{scope:{organizationId:A,clientId:C,userId:U},revision:s.revision,status:s.status,recordedAt:s.revision?LINKED:null,sourceLabel:s.revision?'Plano fictício':null,body:s.current}:{scope:{organizationId:a.p_org,clientId:a.p_client,userId:U},revision:0,status:'none',recordedAt:null,sourceLabel:null,body:null}));
@@ -49,7 +50,8 @@ async function student(page,{two=false,revision=0}={}){
   return s.fail==='lost'?r.abort('failed'):reply(r,{offerId:a.p_offer,operation:a.p_operation,personalRevision:s.revision,replayed:false});
  });
  await rpc('aura_student_nutrition_plan_change',(r,a)=>{const c=a.p_command;s.revision++;s.current=c.body;return reply(r,{requestId:c.requestId,entryRevision:1,planRevision:s.revision,kind:c.operation,replayed:false});});
- await page.goto(connected);s.nav=page.getByRole('navigation',{name:'Módulos do acompanhamento'});
+ await rpc('aura_student_nutrition_diary',r=>reply(r,{meals:[],nextCursor:null}));await rpc('aura_student_nutrition_context',r=>reply(r,{canWrite:true}));
+ await page.goto(start);s.link=page.getByRole('link',{name:'Ver planos enviados pelo profissional',exact:true});s.nav=page.getByRole('navigation',{name:'Módulos do acompanhamento'});
  s.open=()=>s.nav.getByRole('button',{name:'Plano alimentar',exact:true}).click();
  s.offers=page.getByRole('region',{name:'Planos disponibilizados'});s.plan=page.getByRole('region',{name:'O meu plano alimentar'});
  s.accept=async()=>{await s.offers.getByRole('checkbox',{name:/aceito criar uma nova versão/}).check();await s.offers.getByRole('button',{name:'Aceitar plano',exact:true}).click();};
@@ -70,6 +72,7 @@ test('with every other nutrition module on, switching delivery off removes it fr
 test('with delivery off the connected plan works as before',async({page})=>{
  test.skip(on||process.env.NEXT_PUBLIC_AURA_NATIVE_NUTRITION!=='1','Native build with delivery off only');
  const s=await student(page,{revision:1});await s.open();await expect(s.plan.getByRole('heading',{name:'Plano pessoal anterior'})).toBeVisible();await expect(s.offers).toHaveCount(0);expect(Object.keys(s.calls).filter(n=>n.includes('offer'))).toEqual([]);
+ await page.goto('/aluno');await expect(s.plan.getByRole('heading',{name:'Plano pessoal anterior'})).toBeVisible();await expect(s.link).toHaveCount(0);
 });
 test.describe('professional delivery',()=>{
  test.skip(!on,'Explicit plan delivery build only');
@@ -125,6 +128,37 @@ test.describe('unsettled answers',()=>{
   await expect(s.offers).toContainText('O teu plano já tem uma versão posterior.');await expect(s.offers).not.toContainText('É agora a versão 1');await expect(s.plan.getByLabel('O meu feedback')).toHaveValue('Texto fictício por enviar');
  });
 });
+test.describe('entry page link',()=>{
+ test.skip(!on,'Explicit plan delivery build only');
+ test('opens the deliveries directly by keyboard at 320px and is absent below the entry page',async({page})=>{
+  await page.setViewportSize({width:320,height:900});const s=await student(page,{start:'/aluno'});await expect(s.link).toBeVisible();expect(await fits(page)).toBe(true);expect(Object.keys(s.calls).filter(n=>n.includes('offer'))).toEqual([]);
+  await s.link.focus();await page.keyboard.press('Enter');await expect(s.nav.getByRole('button',{name:'Plano alimentar',exact:true})).toHaveAttribute('aria-pressed','true');await expect(page).toHaveURL(/conectado$/);await expect(s.offers).toContainText('Plano entregue fictício');await expect(s.link).toHaveCount(0);
+  await page.reload();await expect(s.nav.getByRole('button',{name:'Hoje',exact:true})).toHaveAttribute('aria-pressed','true');
+  await page.goto('/aluno/acompanhamento');await expect(page.getByRole('heading',{level:1,name:'O meu acompanhamento'})).toBeVisible();await expect(s.link).toHaveCount(0);
+  await page.goto(connected);await expect(s.nav.getByRole('button',{name:'Hoje',exact:true})).toHaveAttribute('aria-pressed','true');
+ });
+ test('is absent without a session or an active link',async({page})=>{
+  await page.goto('/aluno');await expect(page.getByRole('link',{name:'Iniciar sessão',exact:true})).toBeVisible();await expect(page.getByRole('link',{name:'Ver planos enviados pelo profissional'})).toHaveCount(0);
+  const s=await student(page,{start:'/aluno',linked:false});await expect(page.getByText('A tua conta ainda não está ligada a um acompanhamento.',{exact:false})).toBeVisible();await expect.poll(()=>s.links).toBeGreaterThanOrEqual(2);await page.waitForLoadState('networkidle');await expect(s.link).toHaveCount(0);
+ });
+ test('recovers after a failed read, follows a removed link and disappears with the session',async({page})=>{
+  const s=await student(page,{start:'/aluno'});await expect(s.link).toBeVisible();const focus=()=>page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+  s.linkFault=true;await focus();await expect(s.link).toHaveCount(0);s.linkFault=false;await focus();await expect(s.link).toBeVisible();s.revoked=true;await focus();await expect(s.link).toHaveCount(0);s.revoked=false;await focus();await expect(s.link).toBeVisible();
+  await page.getByRole('button',{name:'Terminar sessão',exact:true}).click();await expect(s.link).toHaveCount(0);
+ });
+ test('a session without second factor is told where to confirm it',async({page})=>{
+  const s=await student(page,{start:'/aluno'});s.allowed=false;await s.link.click();await expect(page.getByRole('link',{name:'confirma-o em Segurança',exact:true})).toHaveAttribute('href','/seguranca');await expect(s.offers).toHaveCount(0);
+ });
+ test('respects an unsaved draft and a pending write on the entry page',async({page})=>{
+  const s=await student(page,{start:'/aluno',revision:1});await expect(s.link).toBeVisible();const feedback=s.plan.getByLabel('O meu feedback');await feedback.fill('Rascunho fictício');
+  page.once('dialog',d=>d.dismiss());await s.link.click();await expect(page).toHaveURL(/\/aluno$/);await expect(feedback).toHaveValue('Rascunho fictício');
+  await page.route('**/rpc/aura_student_nutrition_plan_change',r=>r.abort('failed'));await s.plan.getByRole('button',{name:'Guardar feedback privado'}).click();await expect(s.plan.getByRole('alert').first()).toContainText('Resultado por confirmar');
+  await s.link.click();await expect(page.getByText('Aguarda a confirmação da operação antes de sair.',{exact:true})).toBeVisible();await expect(page).toHaveURL(/\/aluno$/);
+ });
+ test('read-only staff never see the panel and send no delivery request',async({page})=>{
+  const s=await staff(page,{write:false});await s.plans();await expect(s.docs).toContainText('Plano entregue fictício');await expect(s.panel).toHaveCount(0);await expect(s.docs.getByRole('button',{name:'Escolher para disponibilizar'})).toHaveCount(0);expect(Object.keys(s.calls).filter(n=>n.includes('offer'))).toEqual([]);
+ });
+});
 test.describe('student decision',()=>{
  test.skip(!on,'Explicit plan delivery build only');
  test('reviews, accepts by keyboard, sees the copy and withdraws it at 320px',async({page})=>{
@@ -142,8 +176,9 @@ test.describe('student decision',()=>{
  });
  test('without a receipt nothing is claimed and leaving needs an explicit choice',async({page})=>{
   const s=await student(page);await s.open();s.fail='never-arrived';await s.accept();await s.offers.getByRole('button',{name:'Consultar recibo'}).click();await expect(s.offers).toContainText('Ainda não existe recibo.');
-  page.once('dialog',d=>d.accept());await s.offers.getByRole('button',{name:'Permitir saída sem repetir'}).click();await expect(s.offers).toContainText('continua por confirmar nesta vista');
+  page.once('dialog',d=>d.accept());await s.offers.getByRole('button',{name:'Permitir saída sem repetir'}).click();await expect(s.offers).toContainText('continua por confirmar nesta vista');await expect(page.getByText('Para o desbloquear, sai desta área, confirma a saída e volta a abrir Plano alimentar',{exact:false})).toBeVisible();await expect(s.plan.getByRole('button',{name:'Atualizar plano',exact:true})).toBeDisabled();
   page.once('dialog',d=>d.accept());await s.nav.getByRole('button',{name:'Treino',exact:true}).click();await expect(s.offers).toHaveCount(0);expect(s.calls.aura_nutrition_offer_decide_v1).toBe(1);
+  await s.open();await expect(s.plan.getByRole('button',{name:'Atualizar plano',exact:true})).toBeEnabled();await expect(s.offers).toContainText('Plano entregue fictício');
  });
  test('an open plan draft blocks the decision and survives; saving it reloads the deliveries',async({page})=>{
   const s=await student(page,{revision:1});await s.open();await s.offers.getByRole('checkbox',{name:/aceito criar/}).check();await s.plan.getByRole('button',{name:'Editar o meu plano',exact:true}).click();
