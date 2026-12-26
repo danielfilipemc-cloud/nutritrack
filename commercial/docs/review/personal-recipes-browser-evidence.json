@@ -2,6 +2,15 @@
   "scope": "synthetic-local-personal-recipes-browser",
   "result": "PASS",
   "apiUrl": "http://127.0.0.1:62321",
+  "baselineSqlSha256": {
+    "prepared/20261113225824_nutrition_personal_access.sql": "e41d442234cb8a5248143367ae223fcc68b457875520535b3276c965e987d18f",
+    "prepared/20261113225825_nutrition_personal_targets.sql": "8945479ce87cf9239eba0d60841ddfdaee3745c20c702379c31b931a639691f0",
+    "prepared/20261114003207_nutrition_personal_export.sql": "a4c48772e8e015dfc76bad939198be5d1f3c4e91fe5b16d10f62f4558fef6d7d",
+    "prepared/20261114234627_nutrition_personal_plan_reference.sql": "c39171f3594f80091c1d4f17993f796b83fd7681b97170bf5d9b5b745dca17d3",
+    "prepared/20261115004835_nutrition_personal_plan_changes.sql": "090f64d4c680ace18270696535e709accd0aae2ddc201da4971207ad27cdc13d",
+    "prepared/20261115235255_private_participant_daily_session.sql": "83301196843d7f1844a021c2cd74fa9af8fa01769037ca377664a38f2acb4224",
+    "prepared/20261116154212_participant_thirty_day_sessions.sql": "002e6619f2ee3e37d3d34cb2ca9d5457d45d7c909e7ddfb7964f1f0c3d27b088"
+  },
   "sqlSha256": {
     "prepared/20261028160819_nutrition_documents_native.sql": "ddb9dda0cdc3b814802251692bf3170f3eeaafaa09895a55039af4bfe1b02816",
     "review/nutrition-new-meal-mass.sql": "7fb9401434c9b2ba2f647f9b6336ced3496557806beb189557b91fcb1c2816ea",
@@ -9,15 +18,20 @@
     "review/nutrition-personal-frozen-recipes-v2.sql": "e194db51807557345a7a4bfc9766682a9de51b4a305a3c04aab62a2783f57f05"
   },
   "filesSha256": {
-    "scripts/personal-recipes-browser-local.ts": "3224f6dc9827b56d3271a40b8da350e508f5404f15ada0f5d61cc9f439a5055f",
+    "scripts/personal-recipes-browser-local.ts": "608afe277089d7a929c329f1f18861335441c34be64b5108ae5f52631dca5f6c",
     "scripts/personal-recipes-sources.ts": "f19c5e2738ea93cfc27b7a6a9cc2dd7e3382c19bc57bc227c6034f6991743a77",
     "scripts/personal-nutrition-local-safety.ts": "bb83bd949cdf0919d70789e05c523ab31ef4fdc9e5f0542daba10c8886bb471f",
-    "e2e/auth-personal-recipes-local.spec.cjs": "f2ad69340256db232ee4091df2334cc28e5b2eab3771e2d8d30a4654245bfa42",
+    "e2e/auth-personal-recipes-local.spec.cjs": "ec5050abfe5065d8a2aadb756c84d0b48d10c7765d3a6efb65e7fa8d2d243493",
     "playwright.personal-recipes-local.config.cjs": "5895cdb2c741bf30f0b7a93365773ee517da89078b0600756fd7ce783e85d166",
+    "playwright.personal-local.config.cjs": "a396c1bd18e57d7fdf59b58dfd4145a9d9890770e9770aaf4e30403ca9a5a6e0",
+    "playwright.config.cjs": "f2ee87d6bc048cd4e2e3ff3aec039a8e5e6daa3c02e08a27e4c90aca77fd41ee",
     "app/aluno/page.tsx": "f42e60ae4cbb44a2ef00394b27ced7f19d680d465329f34787ba261e08303466",
     "components/PersonalMealPlan.tsx": "12a8805ed20a51511d38b901f96ea26a6b93866fac37558b6111d185c3a46415",
     "components/PersonalPlanControls.tsx": "d422da3a3ca805fc6c6c9b0ebeb9ba754556c297bf78c8f2f6edda2349603cb5",
     "components/NutritionPlanEditor.tsx": "f24b64de4739d2dc5322702f72118d6e9ce1de11918cde2650a6b3c7b043d1c6",
+    "components/NutritionFoodEditor.tsx": "9f6e966b0e75a6b747d1e61b5d5fa92092505d1f344a2abe2711a849127865f3",
+    "lib/nutrition-contract.ts": "b3a10ad05381b24f56c699e19b6fd6156bcde70f7d308f1fe95657a2ec82e809",
+    "lib/nutrition-persistence.ts": "4ba3a34f067f7f033852c9980aebd0711049b2a185f0e74ce9262e1e3d4c229c",
     "lib/nutrition-plan-editor.ts": "4429791608b6851a0720af92a01963d2772fd205ec6bd4a7cfad6519fdf23220",
     "lib/nutrition-editor.ts": "f60605408fb4b96348dea3f582dd35cf1c132fbd0cc1cb8589b06829cb5bdfae",
     "lib/nutrition-document-command.ts": "ea5e28ea4e12635352bdd5ab54cda8902f1564bf7ca76da833dcc9295ca84516",
@@ -25,18 +39,19 @@
     "lib/nutrition-personal-plan-changes.ts": "ef2fdadf6b55d151c4d97889922a4c012b20bd770c992ada3337c588578c44fa"
   },
   "checks": [
-    "real password login and TOTP/AAL2 shows complete frozen recipe title, preparation notes, version, ingredients and totals as main dish and as alternative",
-    "personal editor shows frozen recipes without editable fields",
+    "real password login and TOTP/AAL2 shows frozen recipe title, preparation notes, version, every ingredient with grams and plan totals, as main dish and as alternative",
+    "personal editor shows the frozen main dish and the frozen alternative complete and without editable fields",
     "own adjustment of a manual dish creates version 2; both frozen recipes stay identical in the complete export",
     "second real session reads the same version and recipe; another account at 320px sees only its own manual plan",
     "direct authenticated requests forging notes, quantity or version, or inventing a recipe, are refused with no new version",
     "removing a frozen alternative creates version 3 and preserves every earlier version",
-    "manual-only plan still loads after the installation"
+    "manual-only plan seeded after the installation loads in the browser; manual plans stored before it are still accepted unchanged by the installed parser"
   ],
   "limits": [
     "synthetic local only",
     "recipe seeded directly in the disposable database; professional offer, acceptance, reissue, cancellation and withdrawal not exercised",
     "SQL installed without the offer lifecycle candidate",
+    "baseline SQL identity taken from local installation markers, not from a database dump",
     "not cloud activation, operational recovery, Safari, Firefox or real Android hardware"
   ]
 }

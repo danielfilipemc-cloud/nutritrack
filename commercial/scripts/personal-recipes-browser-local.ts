@@ -9,7 +9,9 @@ import {createClient,type SupabaseClient} from '@supabase/supabase-js';
 import {assertPersonalAuthRuntime,personalAuthContainer,personalAuthTarget} from './personal-nutrition-local-safety';
 import {manualDish,recipeDish,recipePlan,recipeSqlBundle,sha256Lf} from './personal-recipes-sources';
 const root=new URL('../.aura-integration/local-runtime/personal/',import.meta.url),app=new URL('../',import.meta.url);
-const boundFiles=['scripts/personal-recipes-browser-local.ts','scripts/personal-recipes-sources.ts','scripts/personal-nutrition-local-safety.ts','e2e/auth-personal-recipes-local.spec.cjs','playwright.personal-recipes-local.config.cjs','app/aluno/page.tsx','components/PersonalMealPlan.tsx','components/PersonalPlanControls.tsx','components/NutritionPlanEditor.tsx','lib/nutrition-plan-editor.ts','lib/nutrition-editor.ts','lib/nutrition-document-command.ts','lib/nutrition-personal-plan.ts','lib/nutrition-personal-plan-changes.ts'];
+const boundFiles=['scripts/personal-recipes-browser-local.ts','scripts/personal-recipes-sources.ts','scripts/personal-nutrition-local-safety.ts','e2e/auth-personal-recipes-local.spec.cjs','playwright.personal-recipes-local.config.cjs','playwright.personal-local.config.cjs','playwright.config.cjs','app/aluno/page.tsx','components/PersonalMealPlan.tsx','components/PersonalPlanControls.tsx','components/NutritionPlanEditor.tsx','components/NutritionFoodEditor.tsx','lib/nutrition-contract.ts','lib/nutrition-persistence.ts','lib/nutrition-plan-editor.ts','lib/nutrition-editor.ts','lib/nutrition-document-command.ts','lib/nutrition-personal-plan.ts','lib/nutrition-personal-plan-changes.ts'];
+/** Personal SQL installed by the earlier rehearsals, each bound to its own local marker. */
+const baselineSql=[['20261114003207_nutrition_personal_export.sql','export'],['20261114234627_nutrition_personal_plan_reference.sql','plan'],['20261115004835_nutrition_personal_plan_changes.sql','plan-changes'],['20261115235255_private_participant_daily_session.sql','daily'],['20261116154212_participant_thirty_day_sessions.sql','thirty']] as const;
 const secrets:string[]=[];
 let phase='guard',keeper:ReturnType<typeof spawn>|null=null;
 const docker=(args:string[],input='')=>execFileSync('wsl.exe',['-d','AURA-Dev','--','docker','--host=unix:///var/run/docker.sock',...args],{input,encoding:'utf8',windowsHide:true,timeout:60000,stdio:['pipe','pipe','pipe']}).trim();
@@ -22,6 +24,13 @@ function totp(secret:string){
  const counter=Buffer.alloc(8);counter.writeBigUInt64BE(BigInt(Math.floor(Date.now()/30000)));
  const d=createHmac('sha1',Buffer.from(bytes)).update(counter).digest(),offset=d[d.length-1]&15;
  return String((d.readUInt32BE(offset)&0x7fffffff)%1000000).padStart(6,'0');
+}
+async function baselineSources(){
+ const digest=async(name:string)=>sha256Lf(await readFile(new URL('supabase/prepared/'+name,app),'utf8')),marker=async(name:string)=>JSON.parse((await readFile(new URL(name+'prepared.json',root),'utf8')).replace(/^\uFEFF/,''));
+ const names=['20261113225824_nutrition_personal_access.sql','20261113225825_nutrition_personal_targets.sql'],result:Record<string,string>={};
+ for(const n of names)result['prepared/'+n]=await digest(n);assert.deepEqual((await marker('')).sources.candidates,Object.values(result));
+ for(const [n,m] of baselineSql){const d=await digest(n);assert.equal((await marker(m+'-')).digest,d);result['prepared/'+n]=d;}
+ return result;
 }
 /** Installs the four reviewed files once, atomically, and binds them to a local marker. */
 async function installRecipes(){
@@ -38,12 +47,16 @@ async function installRecipes(){
 async function main(){
  assert.deepEqual(process.argv.slice(2),['--browser']);
  const status=JSON.parse(await readFile(new URL('status.private.json',root),'utf8'));assertPersonalAuthRuntime(status,process.env);
+ for(const name of ['SECRET_KEY','SERVICE_ROLE_KEY','JWT_SECRET','PUBLISHABLE_KEY','ANON_KEY'])if(status[name])secrets.push(status[name]);
  // Keeps the guarded local WSL instance alive; closing stdin releases it.
  keeper=spawn('wsl.exe',['-d','AURA-Dev','--','sh','-c','cat >/dev/null'],{windowsHide:true,stdio:['pipe','ignore','ignore']});keeper.on('error',()=>{process.exitCode=1;});
  phase='local-container';
  assert.deepEqual(JSON.parse(docker(['inspect','--format','{{json .NetworkSettings.Ports}}',personalAuthContainer]))['5432/tcp'],[{HostIp:'127.0.0.1',HostPort:'62322'}]);
  assert.equal(sql("select count(*) from auth.users where email is null or email not like 'synthetic-personal-%@example.invalid'"),'0');
- phase='local-frozen-recipes';const sqlSha256=await installRecipes();
+ phase='local-frozen-recipes';const baselineSqlSha256=await baselineSources(),sqlSha256=await installRecipes();
+ // Plans stored by earlier rehearsals, before this installation, must still be canonical for the new parser.
+ const earlier="from app_private.nutrition_personal_plan_versions where status='available' and body::text not like '%\"source\": \"recipe\"%' and recorded_at<'2026-12-26T16:40:00Z'";
+ assert.ok(Number(sql('select count(*) '+earlier))>0);assert.equal(sql('select count(*) '+earlier+' and app_private.personal_plan_body(body) is distinct from body'),'0');
  const safeFetch:typeof fetch=(input,init)=>{const u=new URL(input instanceof Request?input.url:input.toString());assert.equal(u.origin,personalAuthTarget);assert.ok(u.pathname.startsWith('/auth/v1/')||u.pathname.startsWith('/rest/v1/'));return fetch(input,{...init,redirect:'error'});};
  const key=status.PUBLISHABLE_KEY||status.ANON_KEY,options={auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false},global:{fetch:safeFetch}};
  const admin=createClient(personalAuthTarget,status.SECRET_KEY||status.SERVICE_ROLE_KEY,options),run=randomUUID(),org=randomUUID();
@@ -75,7 +88,7 @@ async function main(){
  for(const change of forgeries){
   const body=structuredClone(plan);change(body);
   const r=await clients[0].rpc('aura_student_nutrition_plan_change',{...own,p_command:{contractVersion:1,requestId:randomUUID(),expectedRevision:1,operation:'revise',body,comment:'Synthetic forged request'}});
-  assert.equal(r.error?.code,'22023');const after=await read();assert.equal(after.revision,1);assert.deepEqual(after.body,plan);
+  assert.equal(r.error?.code,'22023');assert.equal(r.error?.message,'Frozen recipe cannot be changed in a personal revision');const after=await read();assert.equal(after.revision,1);assert.deepEqual(after.body,plan);
  }
  assert.equal((await clients[1].rpc('aura_student_nutrition_plan_read',own)).error?.code,'42501');
  const directory=new URL('recipes-'+run+'/',root);await mkdir(directory,{recursive:true});
@@ -91,10 +104,10 @@ async function main(){
   phase='real-browser';node([fileURLToPath(new URL('node_modules/@playwright/test/cli.js',app)),'test','--config','playwright.personal-recipes-local.config.cjs'],180000);
  }catch(e){await writeFile(new URL('browser.failure.private.log',directory),failureLog,{mode:0o600});throw e;}
  phase='evidence';
- const evidence={scope:'synthetic-local-personal-recipes-browser',result:'PASS',apiUrl:personalAuthTarget,sqlSha256,
+ const evidence={scope:'synthetic-local-personal-recipes-browser',result:'PASS',apiUrl:personalAuthTarget,baselineSqlSha256,sqlSha256,
   filesSha256:Object.fromEntries(await Promise.all(boundFiles.map(async n=>[n,sha256Lf(await readFile(new URL(n,app),'utf8'))]))),
-  checks:['real password login and TOTP/AAL2 shows complete frozen recipe title, preparation notes, version, ingredients and totals as main dish and as alternative','personal editor shows frozen recipes without editable fields','own adjustment of a manual dish creates version 2; both frozen recipes stay identical in the complete export','second real session reads the same version and recipe; another account at 320px sees only its own manual plan','direct authenticated requests forging notes, quantity or version, or inventing a recipe, are refused with no new version','removing a frozen alternative creates version 3 and preserves every earlier version','manual-only plan still loads after the installation'],
-  limits:['synthetic local only','recipe seeded directly in the disposable database; professional offer, acceptance, reissue, cancellation and withdrawal not exercised','SQL installed without the offer lifecycle candidate','not cloud activation, operational recovery, Safari, Firefox or real Android hardware']};
+  checks:['real password login and TOTP/AAL2 shows frozen recipe title, preparation notes, version, every ingredient with grams and plan totals, as main dish and as alternative','personal editor shows the frozen main dish and the frozen alternative complete and without editable fields','own adjustment of a manual dish creates version 2; both frozen recipes stay identical in the complete export','second real session reads the same version and recipe; another account at 320px sees only its own manual plan','direct authenticated requests forging notes, quantity or version, or inventing a recipe, are refused with no new version','removing a frozen alternative creates version 3 and preserves every earlier version','manual-only plan seeded after the installation loads in the browser; manual plans stored before it are still accepted unchanged by the installed parser'],
+  limits:['synthetic local only','recipe seeded directly in the disposable database; professional offer, acceptance, reissue, cancellation and withdrawal not exercised','SQL installed without the offer lifecycle candidate','baseline SQL identity taken from local installation markers, not from a database dump','not cloud activation, operational recovery, Safari, Firefox or real Android hardware']};
  const text=JSON.stringify(evidence,null,2)+'\n';for(const s of secrets)assert.ok(!text.includes(s));
  await writeFile(new URL('evidence.json',directory),text);await writeFile(new URL('docs/review/personal-recipes-browser-evidence.json',app),text);
  console.log('PASS: frozen recipes with real local Auth, API and browser. No screenshots, traces or videos.');

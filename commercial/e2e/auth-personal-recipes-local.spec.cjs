@@ -24,22 +24,29 @@ test('frozen recipes stay complete through real sign-in, own adjustments, a seco
  }
  const recipe=fixture.plan.meals[1].primary,alternative=fixture.plan.meals[0].alternatives[0];
  async function exported({page,plan}){const wait=page.waitForEvent('download');await plan.getByRole('button',{name:'Exportar plano e versões'}).click();return JSON.parse(fs.readFileSync(await(await wait).path(),'utf8'));}
- async function showsRecipe(plan){
-  await expect(plan.getByRole('heading',{name:recipe.snapshot.title,exact:true})).toBeVisible();await expect(plan.getByText(recipe.snapshot.notes,{exact:true})).toBeVisible();
-  await expect(plan.getByText('Receita congelada · versão 3',{exact:true})).toBeVisible();for(const item of recipe.snapshot.items)await expect(plan.getByText(item.label,{exact:true})).toBeVisible();
+ async function showsRecipe(plan,dish=recipe){
+  const meal=plan.locator('article.aura-personal-plan-meal').filter({has:plan.page().getByRole('heading',{name:dish.snapshot.title,exact:true})});await expect(meal).toHaveCount(1);
+  await expect(meal.getByText(dish.snapshot.notes,{exact:true})).toBeVisible();await expect(meal.getByText('Receita congelada · versão '+dish.revision,{exact:true})).toBeVisible();
+  await expect(meal.getByRole('listitem')).toHaveCount(dish.snapshot.items.length);
+  for(const [i,item] of dish.snapshot.items.entries())await expect(meal.getByRole('listitem').nth(i)).toHaveText(new RegExp('^'+item.label+'\\s*'+item.quantity.amount+'\\s*g$'));
+ }
+ async function frozenInEditor(group,dish){
+  await expect(group).toHaveCount(1);await expect(group).toContainText(dish.snapshot.title);await expect(group).toContainText(dish.snapshot.notes);await expect(group).toContainText('Receita congelada: as instruções e porções são preservadas.');
+  for(const item of dish.snapshot.items)await expect(group).toContainText(item.label+' · '+item.quantity.amount+' g');
+  await expect(group.locator('input,select,textarea,button')).toHaveCount(0);
  }
  try{
   const a=await enter(fixture.accounts[0]),{plan}=a,totals=plan.getByRole('group',{name:'Composição estimada do plano consultado'});
   await expect(plan).toContainText(fixture.plan.title);await showsRecipe(plan);await expect(totals).toContainText('410');
   await plan.getByRole('combobox').selectOption({label:alternative.label});
-  await expect(plan.getByRole('heading',{name:alternative.dish.snapshot.title,exact:true})).toBeVisible();await expect(plan.getByText('Receita congelada · versão 1',{exact:true})).toBeVisible();await expect(totals).toContainText('520');
+  await showsRecipe(plan,alternative.dish);await showsRecipe(plan);await expect(totals).toContainText('520');
   // The editor may keep or remove a frozen recipe, never edit it.
   await plan.getByRole('button',{name:'Editar o meu plano',exact:true}).click();const edit=plan.getByRole('form',{name:'Editar o meu plano'});
   await edit.getByText('Editar Synthetic recipe meal',{exact:true}).click();
-  const frozen=edit.locator('details').filter({hasText:'Editar Synthetic recipe meal'}).getByRole('group',{name:'Prato principal',exact:true});
-  await expect(frozen).toContainText(recipe.snapshot.title);await expect(frozen).toContainText(recipe.snapshot.notes);await expect(frozen).toContainText('Receita congelada: as instruções e porções são preservadas.');
-  await expect(frozen.locator('input,select,textarea,button')).toHaveCount(0);
-  await edit.getByText('Editar Synthetic manual meal',{exact:true}).click();await edit.getByLabel('Quantidade (g)',{exact:true}).first().fill('180');
+  await frozenInEditor(edit.locator('details').filter({hasText:'Editar Synthetic recipe meal'}).getByRole('group',{name:'Prato principal',exact:true}),recipe);
+  await edit.getByText('Editar Synthetic manual meal',{exact:true}).click();
+  await frozenInEditor(edit.locator('details').filter({hasText:'Editar Synthetic manual meal'}).getByRole('group',{name:'Composição da alternativa 1',exact:true}),alternative.dish);
+  await edit.getByLabel('Quantidade (g)',{exact:true}).first().fill('180');
   await edit.getByLabel('Motivo do ajuste').fill('Synthetic portion adjustment beside a recipe');await edit.getByRole('button',{name:'Guardar ajustes do plano'}).click();
   await expect(plan).toContainText('Plano guardado · versão 2');await showsRecipe(plan);
   const second=await exported(a);expect(second.complete).toBe(true);expect(second.count).toBe(2);expect(second.versions[0].body).toEqual(fixture.plan);
