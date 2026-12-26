@@ -1,0 +1,293 @@
+/** Synthetic-only rehearsal of professional plan delivery with real local Auth and API. Never accepts a cloud target.
+ * --prepare installs the schema once in the dedicated empty stack; --run exercises the delivery rules.
+ * Offer controls are not mounted in the app: decisions go through lib/nutrition-plan-offer.ts, not through buttons. */
+import assert from 'node:assert/strict';
+import {execFileSync,spawn} from 'node:child_process';
+import {createHash,createHmac,randomBytes,randomUUID} from 'node:crypto';
+import {mkdir,readFile,writeFile} from 'node:fs/promises';
+import {fileURLToPath} from 'node:url';
+import {createClient,type SupabaseClient} from '@supabase/supabase-js';
+import {createNutritionPlanOfferPort} from '../lib/nutrition-plan-offer';
+import {migrationBundle,migrationSource} from './migration-bundle';
+import {assertOffersRuntime,offersContainer,offersGateway,offersTarget} from './personal-offers-safety';
+import {offerSqlBundle} from './personal-offers-sources';
+import {manualDish,recipeDish,sha256Lf} from './personal-recipes-sources';
+const root=new URL('../.aura-integration/local-runtime/offers/',import.meta.url),app=new URL('../',import.meta.url);
+const boundFiles=['scripts/personal-offers-local.ts','scripts/personal-offers-sources.ts','scripts/personal-offers-safety.ts','scripts/personal-recipes-sources.ts','scripts/migration-bundle.ts','scripts/start-local-validation-wsl.sh','supabase/local-validation/config.toml','e2e/auth-personal-offers-local.spec.cjs','playwright.personal-offers-local.config.cjs','playwright.config.cjs','lib/nutrition-plan-offer.ts','lib/nutrition-plan-handoff.ts','lib/nutrition-document-command.ts','lib/nutrition-contract.ts','lib/nutrition-persistence.ts','lib/nutrition-request.ts','lib/nutrition-personal-plan.ts','components/PersonalMealPlan.tsx','app/aluno/page.tsx'];
+const secrets:string[]=[],checks:string[]=[];
+let phase='guard',keeper:ReturnType<typeof spawn>|null=null;
+const pass=(name:string)=>{checks.push(name);console.log('PASS '+checks.length+': '+name);};
+const redact=(text:string)=>{for(const s of secrets)text=text.replaceAll(s,'[PRIVATE]');return text.replace(/eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g,'[JWT]');};
+const base=['-d','AURA-Dev','--','docker','--host=unix:///var/run/docker.sock'],psql=['exec','-i',offersContainer,'psql','-U','postgres','-d','postgres','-X','-q','-A','-t','-v','ON_ERROR_STOP=1'];
+const docker=(args:string[],input='')=>execFileSync('wsl.exe',[...base,...args],{input,encoding:'utf8',windowsHide:true,timeout:120000,stdio:['pipe','pipe','pipe']}).trim();
+const sql=(input:string)=>docker(psql,input);
+const uid=(v:string)=>{assert.match(v,/^[a-f0-9-]{36}$/);return `'${v}'`;};
+function totp(secret:string){
+ const alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZ234567',bits=[...secret.replace(/=+$/,'')].map(c=>alphabet.indexOf(c).toString(2).padStart(5,'0')).join(''),bytes:number[]=[];
+ for(let i=0;i+8<=bits.length;i+=8)bytes.push(parseInt(bits.slice(i,i+8),2));
+ const counter=Buffer.alloc(8);counter.writeBigUInt64BE(BigInt(Math.floor(Date.now()/30000)));
+ const d=createHmac('sha1',Buffer.from(bytes)).update(counter).digest(),offset=d[d.length-1]&15;
+ return String((d.readUInt32BE(offset)&0x7fffffff)%1000000).padStart(6,'0');
+}
+/** Holds one row lock so that the real API requests overlap; `release` commits it. */
+async function hold(lock:string){
+ const name='aura_offers_'+randomUUID().replaceAll('-',''),child=spawn('wsl.exe',[...base,...psql],{windowsHide:true,stdio:['pipe','ignore','ignore']});
+ const closed=new Promise<number|null>(resolve=>child.on('close',resolve));
+ child.stdin.write(`set application_name='${name}';begin;${lock};\n`);
+ await until(`select count(*) from pg_stat_activity where application_name='${name}' and state='idle in transaction'`,1);
+ return async()=>{child.stdin.end('commit;\n');assert.equal(await closed,0);};
+}
+async function until(query:string,wanted:number){for(let i=0;i<25;i++){if(Number(sql(query))===wanted)return;await new Promise(r=>setTimeout(r,60));}throw Error('Lock synchronization failed');}
+const blocked=(n:number)=>until("select count(*) from pg_stat_activity where wait_event_type='Lock' and query like '%aura\\_%nutrition%'",n);
+async function prepare(){
+ phase='empty-sandbox';assert.equal(sql('select count(*) from auth.users'),'0');
+ if(sql("select to_regclass('app_private.aura_migrations') is null")==='t'){
+  phase='historical-migrations';sql(await migrationBundle({through:'20261016233912_sensitive_reads_aal2.sql'}));
+  const old=sql('select jsonb_agg(to_jsonb(m) order by name) from app_private.aura_migrations m');sql(await migrationBundle());
+  assert.equal(sql("select jsonb_agg(to_jsonb(m) order by name) from app_private.aura_migrations m where name not like '%nutrition%'"),old);
+ }
+ assert.equal(sql('select count(*) from app_private.aura_migrations'),'19');
+ const bundle=await offerSqlBundle();
+ for(const s of bundle.slice(0,1))assert.equal(sql("select to_regclass('public.nutrition_water') is null"),'t',s.name+' must not be installed yet');
+ phase='offer-sources';sql('begin;'+bundle.map(s=>`do $aura_step$begin raise notice 'installing ${s.name}';end$aura_step$;\n`+s.sql).join('\n')+'\ncommit;');sql("notify pgrst,'reload schema';");
+ await writeFile(new URL('offers-prepared.json',root),JSON.stringify({scope:'synthetic-local-offers',sources:Object.fromEntries(bundle.map(s=>[s.name,s.sha256]))}),{mode:0o600});
+ console.log('PASS: 19 historical migrations and 24 reviewed sources installed in the dedicated stack.');
+}
+async function verifyInstalled(){
+ const sources=Object.fromEntries((await offerSqlBundle()).map(s=>[s.name,s.sha256])),marker=JSON.parse(await readFile(new URL('offers-prepared.json',root),'utf8'));
+ assert.equal(marker.scope,'synthetic-local-offers');assert.deepEqual(marker.sources,sources);
+ const registry=JSON.parse(sql('select jsonb_agg(to_jsonb(m) order by name) from app_private.aura_migrations m')) as {name:string;checksum:string}[];assert.equal(registry.length,19);
+ for(const m of registry){assert.match(m.name,/^(schema\.sql|002_assessments\.sql|003_branding\.sql|migrations\/\d{14}_[a-z0-9_]+\.sql)$/);assert.equal(createHash('sha256').update(migrationSource(m.name,await readFile(new URL('supabase/'+m.name,app),'utf8'))).digest('hex'),m.checksum);}
+ return sources;
+}
+type Actor={id:string;email:string;password:string;secret:string;client:SupabaseClient};
+type Failure={kind?:string;code?:string};
+const refused=async(promise:PromiseLike<unknown>,kind:string)=>{let error:Failure|null=null;try{await promise;}catch(e){error=e as Failure;}assert.ok(error,'Expected refusal: '+kind);assert.equal(error.kind,kind);};
+async function run(status:Record<string,string>){
+ phase='installed-schema';const sqlSha256=await verifyInstalled();
+ assert.equal(sql("select count(*) from auth.users where email is null or email not like 'synthetic-offers-%@example.invalid'"),'0');
+ const safeFetch:typeof fetch=(input,init)=>{const u=new URL(input instanceof Request?input.url:input.toString());assert.equal(u.origin,offersTarget);assert.ok(u.pathname.startsWith('/auth/v1/')||u.pathname.startsWith('/rest/v1/'));return fetch(input,{...init,redirect:'error'});};
+ const key=status.PUBLISHABLE_KEY||status.ANON_KEY,options={auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false},global:{fetch:safeFetch}};
+ const admin=createClient(offersTarget,status.SECRET_KEY||status.SERVICE_ROLE_KEY,options),id=randomUUID();
+ const raw=async(c:SupabaseClient,name:string,args:Record<string,unknown>)=>{const r=await c.rpc(name,args);if(r.error)throw Object.assign(Error('Synthetic request refused'),{code:r.error.code});return r.data;};
+ const code=async(promise:PromiseLike<unknown>,expected:string)=>{let error:Failure|null=null;try{await promise;}catch(e){error=e as Failure;}assert.ok(error,'Expected refusal: '+expected);assert.equal(error.code,expected);};
+ phase='synthetic-identities';
+ const actors:Record<string,Actor>={};
+ for(const role of ['owner','coach','second','unassigned','student-a','student-b','foreign-owner']){
+  const email=`synthetic-offers-${id}-${role}@example.invalid`,password=randomBytes(24).toString('base64url');secrets.push(password);
+  const created=await admin.auth.admin.createUser({email,password,email_confirm:true,app_metadata:{synthetic:true}});assert.equal(created.error,null);
+  const client=createClient(offersTarget,key,options);assert.equal((await client.auth.signInWithPassword({email,password})).error,null);
+  const enrolled=await client.auth.mfa.enroll({factorType:'totp',friendlyName:'Synthetic offers factor'});assert.equal(enrolled.error,null);
+  const factor=enrolled.data as {id:string;totp:{secret:string}};secrets.push(factor.totp.secret);
+  assert.equal((await client.auth.mfa.challengeAndVerify({factorId:factor.id,code:totp(factor.totp.secret)})).error,null);
+  actors[role]={id:created.data.user!.id,email,password,secret:factor.totp.secret,client};
+ }
+ const {owner,coach,second,unassigned}=actors,a=actors['student-a'],b=actors['student-b'],foreign=actors['foreign-owner'];
+ const org=randomUUID(),otherOrg=randomUUID(),ca=randomUUID(),cb=randomUUID(),cc=randomUUID();
+ sql(`begin;insert into organizations(id,name) values(${uid(org)},'Synthetic offers'),(${uid(otherOrg)},'Synthetic foreign');
+  insert into organization_members(organization_id,user_id,role) values(${uid(org)},${uid(owner.id)},'owner'),(${uid(org)},${uid(coach.id)},'coach'),(${uid(org)},${uid(second.id)},'coach'),(${uid(org)},${uid(unassigned.id)},'coach'),(${uid(otherOrg)},${uid(foreign.id)},'owner');
+  insert into clients(id,organization_id,full_name) values(${uid(ca)},${uid(org)},'Synthetic pupil A'),(${uid(cb)},${uid(org)},'Synthetic pupil B'),(${uid(cc)},${uid(otherOrg)},'Synthetic foreign pupil');
+  insert into client_users(organization_id,client_id,user_id) values(${uid(org)},${uid(ca)},${uid(a.id)}),(${uid(org)},${uid(cb)},${uid(b.id)});commit;`);
+ // Security policy and professional rights use the application's own functions and real sessions.
+ phase='professional-rights';
+ await raw(owner.client,'aura_security_policy_save',{p_org:org,p_required:true,p_revision:0});await raw(foreign.client,'aura_security_policy_save',{p_org:otherOrg,p_required:true,p_revision:0});
+ const capability=(user:string,on:boolean)=>raw(owner.client,'aura_nutrition_capability_save',{p_org:org,p_user:user,p_enabled:on,p_write:on});
+ const profile=(user:string,on:boolean)=>raw(owner.client,'aura_capability_save',{p_org:org,p_user:user,p_module:'profile',p_enabled:on,p_write:on});
+ const assign=(user:string,client:string,on:boolean)=>raw(owner.client,'aura_assignment_save',{p_org:org,p_client:client,p_user:user,p_enabled:on});
+ await profile(coach.id,true);await capability(coach.id,true);await assign(coach.id,ca,true);await assign(coach.id,cb,true);
+ sql(`insert into app_private.participant_session_policy values(${uid(org)},${uid(cb)},${uid(b.id)},true,2592000,1,'Synthetic thirty-day preference',now());`);
+ const port=(x:Actor|SupabaseClient,user:string,client:string,audience:'staff'|'student',organization=org)=>createNutritionPlanOfferPort(('client' in x?(x as Actor).client:x) as never,{organizationId:organization,clientId:client,userId:user},audience);
+ const staff=port(coach,coach.id,ca,'staff'),student=port(a,a.id,ca,'student');
+ phase='professional-documents';
+ const save=(client:string,command:Record<string,unknown>)=>raw(coach.client,'aura_nutrition_document_save',{p_org:org,p_client:client,p_command:{contractVersion:1,requestId:randomUUID(),documentId:null,expectedRevision:0,operation:'save',body:null,reason:null,...command}}) as Promise<{documentId:string;revision:number}>;
+ const publish=async(client:string,kind:string,document:string,expected:number)=>(await save(client,{kind,documentId:document,expectedRevision:expected,operation:'publish',reason:'Synthetic publication'})).revision;
+ /** Real recipe and plan documents; `expected` is the body the student must receive. */
+ async function publishedPlan(client:string,title:string){
+  const template=recipeDish({recipe:randomUUID()}),recipe=await save(client,{kind:'recipe',body:template.snapshot}),revision=await publish(client,'recipe',recipe.documentId,recipe.revision);
+  const reference={source:'recipe',recipeId:recipe.documentId,revision},frozen={...reference,snapshot:template.snapshot};
+  const body=(main:unknown,option:unknown)=>({title,notes:'Synthetic plan notes',meals:[{id:first,label:'Synthetic manual meal',time:'09:00',primary:manualDish(),alternatives:[{id:alternative,label:'Synthetic frozen option',dish:option}]},{id:secondMeal,label:'Synthetic recipe meal',time:'13:00',primary:main,alternatives:[]}]});
+  const first=randomUUID(),alternative=randomUUID(),secondMeal=randomUUID(),draft=await save(client,{kind:'plan',body:body(reference,reference)});
+  return {documentId:draft.documentId,revision:await publish(client,'plan',draft.documentId,draft.revision),draftRevision:draft.revision,draftBody:body(reference,reference),expected:body(frozen,frozen)};
+ }
+ const main=await publishedPlan(ca,'Synthetic delivered plan');
+ const link=await staff.recipient();assert.ok(link);
+ const offer=(p:{documentId:string;revision:number},requestId=randomUUID(),by=staff)=>by.offer({recipientId:a.id,linkedAt:link.linkedAt,documentId:p.documentId,documentRevision:p.revision,requestId});
+ const own=()=>raw(a.client,'aura_student_nutrition_plan_read',{p_org:org,p_client:ca}) as Promise<{revision:number;status:string;body:any}>;
+ const history=async()=>(await raw(a.client,'aura_student_nutrition_plan_export',{p_org:org,p_client:ca}) as {versions:{revision:number;status:string;body:any}[]}).versions;
+ const pending=async()=>{const p=await student.pending();assert.ok(p);return p;};
+ const decision=(o:{offerId:string;sourceHash:string},operation:'accept'|'withdraw',expectedRevision:number,requestId=randomUUID())=>student.decide({offerId:o.offerId,sourceHash:o.sourceHash,operation,expectedRevision,requestId});
+
+ phase='1-offer';
+ assert.equal(link.recipientId,a.id);assert.equal(link.clientName,'Synthetic pupil A');assert.deepEqual(await staff.staffOffers(),{offers:[],nextCursor:null});assert.equal(await student.pending(),null);assert.equal((await own()).status,'none');
+ const target={recipientId:a.id,linkedAt:link.linkedAt,documentId:main.documentId,documentRevision:main.revision};
+ await refused(staff.offer({...target,recipientId:b.id,requestId:randomUUID()}),'denied');await refused(staff.offer({...target,documentRevision:main.draftRevision,requestId:randomUUID()}),'conflict');
+ await refused(staff.offer({...target,linkedAt:'2026-01-01T00:00:00Z',requestId:randomUUID()}),'conflict');
+ await refused(offer(main,randomUUID(),port(unassigned,unassigned.id,ca,'staff')),'denied');await refused(offer(main,randomUUID(),port(foreign,foreign.id,ca,'staff')),'denied');
+ await refused(offer(main,randomUUID(),port(coach,second.id,ca,'staff')),'denied');
+ assert.deepEqual(await staff.staffOffers(),{offers:[],nextCursor:null});
+ const firstRequest=randomUUID(),o1=await offer(main,firstRequest);assert.equal(o1.replayed,false);assert.deepEqual(await offer(main,firstRequest),{...o1,replayed:true});
+ await refused(offer({documentId:main.documentId,revision:main.draftRevision},firstRequest),'conflict');
+ assert.deepEqual(await staff.offerStatus(firstRequest),{offerId:o1.offerId,recipientId:a.id,documentId:main.documentId,documentRevision:main.revision});
+ const before=await staff.staffOffers();assert.equal(before.offers.length,1);assert.equal(before.offers[0].offerId,o1.offerId);
+ pass('only the authorised professional can offer, only to the linked student and only the published version; repeating the same request does not duplicate it');
+
+ phase='2-acceptance';
+ const p1=await pending();assert.equal(p1.offerId,o1.offerId);assert.deepEqual(p1.source,main.expected);assert.deepEqual(p1.personalBody,main.expected);assert.equal((await own()).status,'none');
+ await refused(decision({...p1,sourceHash:'0'.repeat(64)},'accept',0),'conflict');await refused(decision(p1,'accept',1),'conflict');assert.equal((await own()).status,'none');
+ const acceptance=randomUUID(),accepted=await decision(p1,'accept',0,acceptance);assert.equal(accepted.personalRevision,1);assert.equal(accepted.replayed,false);assert.deepEqual(await decision(p1,'accept',0,acceptance),{...accepted,replayed:true});
+ assert.deepEqual(await student.decisionStatus(acceptance),{offerId:o1.offerId,operation:'accept',expectedRevision:0,personalRevision:1});
+ let plan=await own();assert.equal(plan.revision,1);assert.equal(plan.status,'available');assert.deepEqual(plan.body,main.expected);assert.equal(await student.pending(),null);
+ const kept=await student.accepted();assert.equal(kept?.sourceState,'available');assert.equal(kept?.isCurrent,true);
+ pass('the student previews the exact plan and accepts it; the personal copy keeps the frozen recipe with notes, version and grams');
+
+ phase='3-privacy';
+ assert.deepEqual(await staff.staffOffers(),before);
+ await code(raw(coach.client,'aura_student_nutrition_plan_read',{p_org:org,p_client:ca}),'42501');await code(raw(coach.client,'aura_student_nutrition_plan_export',{p_org:org,p_client:ca}),'42501');
+ const scope={p_org:org,p_client:ca,p_actor:coach.id};await code(raw(coach.client,'aura_nutrition_offer_accepted_v1',scope),'42501');await code(raw(coach.client,'aura_nutrition_offer_decision_status_v1',{...scope,p_request:acceptance}),'42501');
+ for(const table of ['nutrition_plan_offer_receipts_v1','nutrition_personal_plan_versions'])assert.ok((await coach.client.schema('app_private').from(table).select('*')).error,table);
+ assert.equal(sql("select count(*) from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='app_private' and (c.relname like 'nutrition_plan_offer%' or c.relname in ('nutrition_offer_authority_invalidations_v2','nutrition_personal_plan_versions')) and c.relkind='r' and (not c.relrowsecurity or has_table_privilege('authenticated',c.oid,'SELECT,INSERT,UPDATE,DELETE') or has_table_privilege('anon',c.oid,'SELECT,INSERT,UPDATE,DELETE'))"),'0');
+ const checkPrivacy=async(expected:typeof before)=>assert.deepEqual(await staff.staffOffers(),expected);
+
+ phase='4-reissue';
+ const o2=await offer(main);assert.notEqual(o2.offerId,o1.offerId);let list=await staff.staffOffers();
+ assert.deepEqual(list.offers.map(x=>[x.offerId,x.cancelled]),[[o2.offerId,false],[o1.offerId,true]]);
+ assert.deepEqual(await own(),plan);assert.equal((await student.accepted())?.sourceState,'cancelled');
+ const p2=await pending();assert.equal(p2.offerId,o2.offerId);const o3=await offer(main);await refused(decision(p2,'accept',1),'conflict');
+ const p3=await pending();assert.equal(p3.offerId,o3.offerId);assert.deepEqual(await own(),plan);
+ pass('reissue replaces the earlier offer, which can no longer be accepted, and leaves the accepted copy untouched');
+
+ phase='5-cancellation';
+ await refused(port(unassigned,unassigned.id,ca,'staff').cancel(o3.offerId),'denied');await refused(port(foreign,foreign.id,ca,'staff').cancel(o3.offerId),'denied');assert.equal((await pending()).offerId,o3.offerId);
+ const cancelled=await staff.cancel(o3.offerId);assert.deepEqual(await staff.cancel(o3.offerId),cancelled);assert.equal(await student.pending(),null);await refused(decision(p3,'accept',1),'conflict');
+ assert.deepEqual(await staff.cancel(o1.offerId),{offerId:o1.offerId,cancelled:true});assert.deepEqual(await own(),plan);
+ pass('cancellation blocks acceptance, answers the same when repeated or already accepted, and does not touch the accepted copy');
+
+ phase='6-student-withdrawal';
+ await offer(main);const p4=await pending();list=await staff.staffOffers();
+ assert.equal((await decision(p4,'accept',1)).personalRevision,2);await checkPrivacy(list);
+ assert.equal((await decision(p4,'withdraw',2)).personalRevision,3);await checkPrivacy(list);
+ plan=await own();assert.equal(plan.status,'withdrawn');assert.equal(plan.body,null);
+ let versions=await history();assert.deepEqual(versions.map(v=>v.status),['available','available','withdrawn']);assert.deepEqual(versions[0].body,main.expected);assert.deepEqual(versions[1].body,main.expected);
+ await offer(main);const p5=await pending();assert.equal((await decision(p5,'accept',3)).personalRevision,4);
+ const adjusted={...structuredClone(main.expected),title:'Synthetic private adjustment'};
+ const edit=(expectedRevision:number,body:unknown)=>raw(a.client,'aura_student_nutrition_plan_change',{p_org:org,p_client:ca,p_command:{contractVersion:1,requestId:randomUUID(),expectedRevision,operation:'revise',body,comment:'Synthetic private edit'}});
+ assert.equal((await edit(4,adjusted) as {planRevision:number}).planRevision,5);
+ await refused(decision(p5,'withdraw',5),'conflict');await refused(decision(p5,'withdraw',4),'conflict');plan=await own();assert.equal(plan.revision,5);assert.deepEqual(plan.body,adjusted);
+ pass('the professional sees the same list before and after the student accepts or withdraws, and cannot read receipts or the personal copy');
+ pass('student withdrawal preserves history and is refused after a later personal edit');
+
+ phase='7-publication-withdrawn';
+ await offer(main);const p6=await pending();assert.equal((await decision(p6,'accept',5)).personalRevision,6);
+ await save(ca,{kind:'plan',documentId:main.documentId,expectedRevision:main.revision,operation:'withdraw',reason:'Synthetic safety withdrawal'});
+ const source=await student.accepted();assert.equal(source?.sourceState,'withdrawn');assert.equal(source?.isCurrent,true);assert.deepEqual((await own()).body,main.expected);await refused(offer(main),'conflict');
+ const next=await publishedPlan(ca,'Synthetic second plan');await offer(next);const p7=await pending();
+ const revised=await save(ca,{kind:'plan',documentId:next.documentId,expectedRevision:next.revision,body:{...next.draftBody,title:'Synthetic second plan revised'},reason:'Synthetic revision'});
+ const current={documentId:next.documentId,revision:await publish(ca,'plan',next.documentId,revised.revision)};
+ assert.equal(await student.pending(),null);await refused(decision(p7,'accept',6),'conflict');assert.equal((await own()).revision,6);
+ pass('a publication withdrawn by the professional reaches the student as withdrawn while the copy is kept; a superseded publication can no longer be accepted');
+
+ phase='8-authority';
+ for(const [lose,restore] of [[()=>capability(coach.id,false),()=>capability(coach.id,true)],[()=>assign(coach.id,ca,false),()=>assign(coach.id,ca,true)],[()=>profile(coach.id,false),()=>profile(coach.id,true)]] as const){
+  const o=await offer(current),p=await pending();assert.equal(p.offerId,o.offerId);await lose();
+  assert.equal(await student.pending(),null);await refused(decision(p,'accept',6),'conflict');await refused(offer(current),'denied');await refused(staff.cancel(o.offerId),'denied');
+  await restore();assert.equal(await student.pending(),null);await refused(decision(p,'accept',6),'conflict');
+ }
+ const shared=await offer(current);assert.equal((await pending()).offerId,shared.offerId);const colleague=port(second,second.id,ca,'staff');await refused(colleague.cancel(shared.offerId),'denied');
+ await profile(second.id,true);await capability(second.id,true);await assign(second.id,ca,true);assert.deepEqual(await colleague.staffOffers(),{offers:[],nextCursor:null});
+ assert.equal((await colleague.cancel(shared.offerId)).cancelled,true);assert.equal(await student.pending(),null);assert.equal((await own()).revision,6);
+ pass('losing nutrition, assignment or profile rights invalidates earlier offers permanently, even after the right returns; a newly authorised colleague can cancel');
+
+ phase='9-isolation';
+ await offer(current);const p9=await pending();
+ const strangerScope={p_org:org,p_client:ca};
+ await refused(port(b,b.id,ca,'student').pending(),'denied');await refused(port(b,a.id,ca,'student').pending(),'denied');await refused(port(foreign,foreign.id,ca,'staff').staffOffers(),'denied');
+ await refused(port(b,b.id,ca,'student').decide({offerId:p9.offerId,sourceHash:p9.sourceHash,operation:'accept',expectedRevision:0,requestId:randomUUID()}),'denied');
+ await refused(port(b,b.id,cb,'student').decide({offerId:p9.offerId,sourceHash:p9.sourceHash,operation:'accept',expectedRevision:0,requestId:randomUUID()}),'denied');
+ for(const x of [a,coach]){
+  const single=createClient(offersTarget,key,options);assert.equal((await single.auth.signInWithPassword({email:x.email,password:x.password})).error,null);
+  await code(raw(single,x===a?'aura_nutrition_offer_read_v1':'aura_nutrition_offer_staff_list_v1',{...strangerScope,p_actor:x.id,...(x===a?{}:{p_after:null})}),'PT403');await single.auth.signOut({scope:'local'});
+ }
+ const anonymous=createClient(offersTarget,key,options);
+ for(const [name,args] of [['read_v1',{}],['accepted_v1',{}],['recipients_v1',{}],['staff_list_v1',{p_after:null}],['cancel_v1',{p_offer:p9.offerId}],['request_status_v1',{p_request:randomUUID()}],['decision_status_v1',{p_request:randomUUID()}],['decide_v1',{p_offer:p9.offerId,p_request:randomUUID(),p_operation:'accept',p_expected:6,p_source_hash:p9.sourceHash}],['create_v1',{p_recipient:a.id,p_linked_at:link.linkedAt,p_document:current.documentId,p_revision:current.revision,p_request:randomUUID()}]] as [string,Record<string,unknown>][])await code(raw(anonymous,'aura_nutrition_offer_'+name,{...strangerScope,p_actor:a.id,...args}),'42501');
+ assert.equal((await own()).revision,6);assert.equal((await pending()).offerId,p9.offerId);
+
+ // Rows held by a separate transaction make the real requests overlap in a known arrival order.
+ phase='10-simultaneous-accept-cancel';
+ let head=6;const orgLock=`select 1 from public.organizations where id=${uid(org)} for update`,outcomes:string[]=[];
+ async function overlap(lock:string,one:()=>Promise<unknown>,two:()=>Promise<unknown>){
+  const release=await hold(lock);let results:Promise<PromiseSettledResult<unknown>[]>|null=null;
+  try{const x=one();x.catch(()=>{});await blocked(1);const y=two();y.catch(()=>{});await blocked(2);results=Promise.allSettled([x,y]);}finally{await release();}
+  return results!;
+ }
+ const won=(r:PromiseSettledResult<unknown>)=>r.status==='fulfilled',kindOf=(r:PromiseSettledResult<unknown>)=>r.status==='rejected'?String((r.reason as Failure).kind||(r.reason as Failure).code):'ok';
+ for(const acceptFirst of [true,false]){
+  const o=await offer(current),p=await pending(),accept=()=>decision(p,'accept',head),cancel=()=>staff.cancel(o.offerId);
+  const results=await overlap(orgLock,acceptFirst?accept:cancel,acceptFirst?cancel:accept),[acceptResult,cancelResult]=acceptFirst?results:[results[1],results[0]];
+  assert.ok(won(cancelResult));if(won(acceptResult))head++;else assert.equal(kindOf(acceptResult),'conflict');outcomes.push(kindOf(acceptResult));
+  assert.equal((await own()).revision,head);assert.equal(await student.pending(),null);assert.ok((await staff.staffOffers()).offers.find(x=>x.offerId===o.offerId)?.cancelled);
+ }
+ assert.deepEqual(outcomes,['ok','conflict']);
+ phase='10-simultaneous-double-accept';
+ await offer(current);const p10=await pending(),twice=await overlap(orgLock,()=>decision(p10,'accept',head),()=>decision(p10,'accept',head));
+ assert.deepEqual(twice.map(kindOf).sort(),['conflict','ok']);head++;assert.equal((await own()).revision,head);
+ await offer(current);const p11=await pending(),same=randomUUID(),replay=await overlap(orgLock,()=>decision(p11,'accept',head,same),()=>decision(p11,'accept',head,same));
+ assert.ok(replay.every(won));assert.deepEqual(replay.map(r=>(r as PromiseFulfilledResult<{replayed:boolean}>).value.replayed).sort(),[false,true]);head++;assert.equal((await own()).revision,head);
+ const body=(await own()).body;
+ // The edit takes the student's own lock and waits for the held link; the acceptance then arrives.
+ phase='10-simultaneous-edit-accept';
+ await offer(current);const p12=await pending(),linkLock=`select 1 from public.client_users where organization_id=${uid(org)} and client_id=${uid(ca)} for update`;
+ const crossed=await overlap(linkLock,()=>edit(head,{...body,title:'Synthetic simultaneous edit'}),()=>decision(p12,'accept',head));
+ const kinds=crossed.map(kindOf);assert.equal(crossed.filter(won).length,1,'Exactly one of edit and acceptance must win: '+kinds.join(', '));head++;assert.equal((await own()).revision,head);
+ assert.ok(kinds.every(k=>['ok','conflict','PT409'].includes(k)),'Loser must receive a clean conflict: edit='+kinds[0]+', accept='+kinds[1]);
+ versions=await history();assert.deepEqual(versions.map(v=>v.revision),Array.from({length:head},(_,i)=>i+1));
+ assert.equal(sql(`select count(*) from app_private.nutrition_plan_offer_receipts_v1 r where r.organization_id=${uid(org)} and not exists(select 1 from app_private.nutrition_personal_plan_versions v where v.organization_id=r.organization_id and v.client_id=r.client_id and v.personal_user_id=r.recipient and v.revision=r.personal_revision)`),'0');
+ pass('simultaneous accept and cancel, double acceptance, and acceptance with a personal edit leave a single coherent result');
+
+ phase='9-ended-link-and-session';
+ await offer(current);const p13=await pending();
+ sql(`update public.client_users set revoked_at=now() where organization_id=${uid(org)} and client_id=${uid(ca)};`);await refused(student.pending(),'denied');await refused(decision(p13,'accept',head),'denied');assert.equal(await staff.recipient(),null);
+ sql(`update public.client_users set revoked_at=null,linked_at=statement_timestamp() where organization_id=${uid(org)} and client_id=${uid(ca)};`);assert.equal(await student.pending(),null);await refused(decision(p13,'accept',head),'denied');await refused(offer(current),'conflict');
+ const live=(await a.client.auth.getSession()).data.session!,stale=createClient(offersTarget,key,{...options,global:{fetch:safeFetch,headers:{Authorization:'Bearer '+live.access_token}}});secrets.push(live.access_token);
+ await port(stale,a.id,ca,'student').pending();assert.equal((await a.client.auth.signOut({scope:'global'})).error,null);await refused(port(stale,a.id,ca,'student').pending(),'denied');
+ pass('another student, another organization, a session without second factor, an ended session, an ended link and anonymous requests are refused');
+
+ phase='browser-offer';
+ const forB=await publishedPlan(cb,'Synthetic browser plan'),staffB=port(coach,coach.id,cb,'staff'),linkB=await staffB.recipient();assert.equal(linkB?.recipientId,b.id);
+ const offerB=await staffB.offer({recipientId:b.id,linkedAt:linkB!.linkedAt,documentId:forB.documentId,documentRevision:forB.revision,requestId:randomUUID()});
+ const directory=new URL('run-'+id+'/',root);await mkdir(directory,{recursive:true});const fixture=new URL('account.private.json',directory);
+ await writeFile(fixture,JSON.stringify({scope:'synthetic-personal-offers-browser',org,publishableKey:key,offerId:offerB.offerId,expected:forB.expected,account:{id:b.id,clientId:cb,email:b.email,password:b.password,secret:b.secret}}),{mode:0o600});
+ const env={...process.env,NEXT_PUBLIC_SUPABASE_URL:offersTarget,NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:key,NEXT_PUBLIC_AURA_NATIVE_NUTRITION:'1',NEXT_PUBLIC_AURA_PERSONAL_NUTRITION:'1',NEXT_PUBLIC_AURA_PRIVATE_PORTAL:'1',NEXT_PUBLIC_AURA_PERSONAL_PLAN:'1',NEXT_PUBLIC_AURA_PRIVATE_DAILY_SESSION:'1',NEXT_TELEMETRY_DISABLED:'1',AURA_E2E_AUTH:'1',AURA_OFFERS_BROWSER_FILE:fileURLToPath(fixture)};
+ let failureLog='';
+ const node=(args:string[],timeout:number)=>{try{execFileSync(process.execPath,args,{env,cwd:fileURLToPath(app),stdio:'pipe',windowsHide:true,timeout});}catch(e){failureLog=redact(String((e as {stdout?:unknown}).stdout||'')+String((e as {stderr?:unknown}).stderr||''));throw Error('Synthetic '+phase+' failed');}};
+ try{
+  phase='browser-build';node([fileURLToPath(new URL('node_modules/next/dist/bin/next',app)),'build'],240000);
+  phase='real-browser';node([fileURLToPath(new URL('node_modules/@playwright/test/cli.js',app)),'test','--config','playwright.personal-offers-local.config.cjs'],180000);
+ }catch(e){await writeFile(new URL('browser.failure.private.log',directory),failureLog,{mode:0o600});throw e;}
+ pass('the existing student page shows no plan before consent, the complete accepted plan with its recipe, and then the withdrawn state with history exported');
+
+ phase='evidence';
+ const wrappers=JSON.parse(sql("select jsonb_agg(jsonb_build_object('definer',p.prosecdef,'config',p.proconfig,'anon',has_function_privilege('anon',p.oid,'execute'),'authenticated',has_function_privilege('authenticated',p.oid,'execute'))) from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname like 'aura_nutrition_offer_%'"));
+ assert.equal(wrappers.length,9);assert.ok(wrappers.every((p:any)=>!p.definer&&!p.anon&&p.authenticated&&p.config.includes('search_path=""')));
+ pass('24 reviewed sources match their identities; every public offer function runs with the caller rights, is closed to anonymous access and has a fixed search path');
+ const evidence={scope:'synthetic-local-personal-offers',result:'PASS',apiUrl:offersTarget,migrationCount:19,sqlSha256,
+  filesSha256:Object.fromEntries(await Promise.all(boundFiles.map(async n=>[n,sha256Lf(await readFile(new URL(n,app),'utf8'))]))),checks,
+  limits:['synthetic local only; not cloud activation, upgrade of a populated installation or operational recovery','offer, accept, cancel and withdraw buttons are not mounted in the app and were not exercised in the browser','expired second factor is covered only by the in-memory rehearsal','organizations, clients and account links were seeded directly in the disposable database; professional rights, documents and offers used the real API','one overlap per arrival order, not a load test','not Safari, Firefox or real Android hardware']};
+ const text=JSON.stringify(evidence,null,2)+'\n';for(const s of secrets)assert.ok(!text.includes(s));
+ await writeFile(new URL('evidence.json',directory),text);await writeFile(new URL('docs/review/personal-offers-evidence.json',app),text);
+ console.log('PASS: professional delivery with real local Auth, API and browser. No screenshots, traces or videos.');
+}
+async function start(){
+ const mode=process.argv.slice(2);assert.ok(mode.length===1&&['--prepare','--run'].includes(mode[0]));
+ const status=JSON.parse((await readFile(new URL('status.private.json',root),'utf8')).replace(/^\uFEFF/,''));assertOffersRuntime(status,process.env);
+ for(const name of ['SECRET_KEY','SERVICE_ROLE_KEY','JWT_SECRET','PUBLISHABLE_KEY','ANON_KEY'])if(status[name])secrets.push(status[name]);
+ // Keeps the guarded local WSL instance alive; closing stdin releases it.
+ keeper=spawn('wsl.exe',['-d','AURA-Dev','--','sh','-c','cat >/dev/null'],{windowsHide:true,stdio:['pipe','ignore','ignore']});keeper.on('error',()=>{process.exitCode=1;});
+ phase='local-container';
+ for(const [container,port,host] of [[offersContainer,'5432/tcp','63322'],[offersGateway,'8000/tcp','63321']])assert.deepEqual(JSON.parse(docker(['inspect','--format','{{json .NetworkSettings.Ports}}',container]))[port],[{HostIp:'127.0.0.1',HostPort:host}]);
+ await (mode[0]==='--prepare'?prepare():run(status));
+}
+void start().catch(async e=>{
+ const detail=redact(String((e as Error)?.stack||e)+'\n'+String((e as {stderr?:unknown}).stderr||'')),reason=redact(String((e as Error)?.message||'').split('\n')[0].slice(0,300));
+ await writeFile(new URL('failure.private.log',root),detail,{mode:0o600}).catch(()=>{});
+ console.error('Offer rehearsal stopped at '+phase+' after '+checks.length+' checks: '+reason);process.exitCode=1;
+}).finally(()=>{keeper?.stdin?.end();});
