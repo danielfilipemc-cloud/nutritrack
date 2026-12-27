@@ -1,10 +1,10 @@
 {
   "scope": "synthetic-local-student-invite",
   "result": "PASS",
-  "completedAt": "2026-12-27T01:18:17.007Z",
+  "completedAt": "2026-12-27T01:28:10.212Z",
   "apiUrl": "http://127.0.0.1:63321",
   "filesSha256": {
-    "scripts/student-invite-local.ts": "077eb307fb0131b9482ddb05c1ab31a7504220e93adc2a07c131f9baf233c736",
+    "scripts/student-invite-local.ts": "e16ac3522d43454f9d2aef5a72769d4974c1111ecdc284dd1045a3e9e7a14167",
     "scripts/student-invite-sources.ts": "cbb120e874c4b982f8ce79c5af29233c0bc4b8f242802fcbc851510eab10ce57",
     "scripts/personal-offers-safety.ts": "f4db4a5c4ea0a8ef55627b085a5f979cc5b2e5b128b904aba26ca396c97ea92c",
     "scripts/personal-offers-sources.ts": "d544af92987cdbce270102d1ded83c74ee1c6b04c1ff62ec6a9effd63b912ba0",
@@ -16,10 +16,10 @@
     "supabase/migrations/20261013181649_client_management.sql": "d8e23c0c154bf508661db71708335c10d591743085605e53ca3698a5209359be",
     "supabase/migrations/20261013201340_client_conflict_response.sql": "12ee866e584bd7dd797ba0befe8cfa06fd5cba6bdd1369d506a494ae505408e6",
     "scripts/personal-recipes-sources.ts": "f19c5e2738ea93cfc27b7a6a9cc2dd7e3382c19bc57bc227c6034f6991743a77",
-    "e2e/auth-student-invite-local.spec.cjs": "6fd33d977f624d01263c6bf0ec3483efb407636e6b9a966fe90a5b05c0a2a6fa",
+    "e2e/auth-student-invite-local.spec.cjs": "34005f2826ffb2597f346a195c69eedeb6d82ba7f52c6a8b2c20ed47aeca4dbd",
     "playwright.student-invite-local.config.cjs": "ff648da4ecc171ce3f3bc14479e77419491a7dc1ae14e8ed3e3c109900d225a4",
     "playwright.config.cjs": "f2ee87d6bc048cd4e2e3ff3aec039a8e5e6daa3c02e08a27e4c90aca77fd41ee",
-    "app/convite/page.tsx": "a4651c0266bb5f27ebe5470a5c83eb664d8b024f4a91fc87bd29eb9a7e5eede4",
+    "app/convite/page.tsx": "97f68f58d2ed037e16905b04f29425adcb09635fade7d60c9b5fdda4c4eb70ef",
     "app/acessos/page.tsx": "a48eb0651e931b7956749387a83a628d0e864deaadf8d58b2b1d6301abf0c236",
     "app/aluno/page.tsx": "f42e60ae4cbb44a2ef00394b27ced7f19d680d465329f34787ba261e08303466",
     "app/seguranca/page.tsx": "135c0d2c6b2a710dbb994a62f0a864b256bd557558fc8050184aa96d2d2265a7",
@@ -44,35 +44,38 @@
     "an invitation is refused for another email, an unconfirmed account, a used, revoked, replaced, expired or invented code, an archived record and a record linked to someone else; every refusal leaves the links and the accepted invitations unchanged, and the right account can still accept",
     "accepting twice, accepting while the owner revokes and accepting while the record is archived finish without a deadlock in the tested orders: whoever arrives first decides, and only one link exists",
     "a new student follows the owner's link, creates the account, confirms it through the local mailbox, accepts, reaches the own area and sets up the second factor; sign-in before the confirmation is refused",
-    "a student who already has an account follows the link, signs in, accepts and reaches the own area"
+    "a student who already has an account follows the link, signs in, accepts and reaches the own area",
+    "the page helps in the situations that used to leave the student stuck: an invitation pasted in the same tab, another account signed in, a sign-up with an existing email, and a used or expired confirmation link"
   ],
   "observations": {
     "same-tab-link": {
-      "problem": "the pasted invitation is ignored and cannot be accepted",
-      "confirmed": true,
-      "seen": "code left in the address bar, code field empty, accept button disabled, message: (none); message right after the confirmation: (none)"
+      "resolved": true,
+      "seen": "code filled, accept button enabled, code removed from the address bar, without reloading the page"
     },
     "confirmation-already-used": {
-      "problem": "the page does not explain that the confirmation link no longer works",
-      "confirmed": true,
-      "seen": "arrives at /convite?aluno=1, heading: Liga a tua conta ao acompanhamento."
+      "resolved": true,
+      "seen": "message: O link de confirmação já foi usado ou expirou. Se já confirmaste o email, escolhe «Já tenho conta» e inicia sessão. Se não, escolhe «Criar conta» com o mesmo email e a mesma palavra-passe para receberes outro link."
+    },
+    "confirmation-expired": {
+      "resolved": true,
+      "seen": "same message; creating the account again with the same email brought a new link, which signed in"
     },
     "existing-email-sign-up": {
-      "problem": "the page asks to confirm an email that is never sent",
-      "confirmed": false,
-      "seen": "message: Não foi possível concluir. Confirma os dados e tenta novamente. Emails received after 5 seconds: 0"
+      "resolved": true,
+      "seen": "service answer 422 user_already_exists; message: Não foi possível criar a conta. Se já tens conta com este email, escolhe «Já tenho conta» e inicia sessão. Se não, confirma os dados e tenta novamente. Following it signs in with the invitation still ready"
     },
     "other-account-signed-in": {
-      "problem": "this page has no button to change account",
-      "confirmed": true,
-      "seen": "message: Não foi possível aceitar. O convite pode estar expirado, revogado ou ser para outro email. Confirma também o teu email. Buttons to change account: 0"
+      "resolved": true,
+      "seen": "button to use another account ends the session in this browser and keeps the invitation ready for the right account"
     },
-    "confirmationMailSubject": "Confirm your email address"
+    "confirmationMailSubject": "Confirm your email address",
+    "passwordAfterSecondSignUp": "the first one stays valid; a different one typed the second time is ignored"
   },
   "limits": [
     "synthetic local only; not cloud Auth settings, real email delivery or the texts configured there",
-    "observations record what the page showed in four awkward situations; they are not approvals of that behaviour",
-    "the used confirmation link was tried; an expired one was not",
+    "observations quote the page texts at the time of the run",
+    "the confirmation link was expired by moving its date directly in the disposable database",
+    "a cloud project that hides existing accounts at sign-up was not tried; the page text covers it but no such answer was received",
     "an unconfirmed account gets no session, so the rule itself was tried with a live session whose confirmation date was cleared directly in the disposable database",
     "organizations and records were seeded directly and one invitation was expired directly in the disposable database; invitations, accounts and acceptances used the real pages or API",
     "simultaneous requests: forced once per tested order (both orders for revoke and archive); not a load test",

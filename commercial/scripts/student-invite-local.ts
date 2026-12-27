@@ -1,6 +1,6 @@
 /** Synthetic-only rehearsal of the student invitation with real local Auth, API, mailbox and browser. Never accepts a cloud target.
  * Uses the disposable offers stack, already prepared by personal-offers-local.ts --prepare. Emails stay in the local mailbox.
- * Group D records what a student sees in four awkward situations; it does not require them to be good. */
+ * Group D requires the page to help in four situations that used to leave the student stuck. */
 import assert from 'node:assert/strict';
 import {execFileSync,spawn} from 'node:child_process';
 import {createHmac,randomBytes,randomUUID} from 'node:crypto';
@@ -45,6 +45,16 @@ async function verifyInstalled(){
   const wanted=text.match(new RegExp('create function app_private\\.'+name+'\\([\\s\\S]*?as \\$fn\\$([\\s\\S]*?)\\$fn\\$'))?.[1];assert.ok(wanted,name);
   assert.equal(sql(`select md5(prosrc) from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='app_private' and p.proname='${installed}'`),sql(`select md5($aura_text$${wanted}$aura_text$)`),installed);
  }
+}
+/** Reads the confirmation address from the local mailbox; the caller keeps it private. */
+async function confirmationFor(email:string){
+ const mailbox='http://127.0.0.1:63324/api/v1/';
+ for(let i=0;i<40;i++){
+  const list=await (await fetch(mailbox+'messages?limit=100')).json() as {messages?:{ID:string;To?:{Address:string}[]}[]},found=list.messages?.find(m=>m.To?.some(t=>t.Address===email));
+  if(found){const mail=await (await fetch(mailbox+'message/'+found.ID)).json() as {HTML?:string;Text?:string},link=(mail.HTML||mail.Text||'').replaceAll('&amp;','&').match(/https?:\/\/[^\s"<>]+\/auth\/v1\/verify\?[^\s"<>]+/)?.[0];assert.ok(link&&new URL(link).origin===offersTarget,'Unexpected confirmation link; omitted');secrets.push(link);return link;}
+  await new Promise(r=>setTimeout(r,250));
+ }
+ throw Error('Confirmation email did not arrive');
 }
 type Actor={id:string;email:string;password:string;secret:string;client:SupabaseClient};
 const kindOf=(r:PromiseSettledResult<unknown>)=>r.status==='rejected'?String((r.reason as {code?:string}).code):'ok';
@@ -97,6 +107,11 @@ async function run(status:Record<string,string>){
  assert.equal(await accept(other.client,token),records.other);assert.equal(link(records.other),other.id+' active');
  pass('an invitation is refused for another email, an unconfirmed account, a used, revoked, replaced, expired or invented code, an archived record and a record linked to someone else; every refusal leaves the links and the accepted invitations unchanged, and the right account can still accept');
 
+ phase='expired-confirmation';
+ // The used and the expired confirmation are different situations; the second needs its date moved back.
+ const lapsed={email:address('lapsed'),password:secretWord(),second:secretWord()},signed=await plain().auth.signUp({email:lapsed.email,password:lapsed.password,options:{emailRedirectTo:'http://127.0.0.1:3187/convite?aluno=1'}});assert.equal(signed.error,null);
+ const lapsedLink=await confirmationFor(lapsed.email);sql(`update auth.users set confirmation_sent_at=now()-interval '3 days' where id=${uid(signed.data.user!.id)};`);
+
  phase='crossings';
  const orgLock=`select 1 from public.organizations where id=${uid(org)} for update`;
  async function overlap(one:()=>Promise<unknown>,two:()=>Promise<unknown>){
@@ -115,7 +130,7 @@ async function run(status:Record<string,string>){
  phase='browser-journey';
  const directory=new URL('invite-'+id+'/',root);await mkdir(directory,{recursive:true});const fixture=new URL('account.private.json',directory),report=new URL('observed.json',directory);
  const account=(x:Actor)=>({email:x.email,password:x.password,secret:x.secret}),fresh={email:address('fresh'),password:secretWord()};
- await writeFile(fixture,JSON.stringify({scope:'synthetic-student-invite-browser',org,publishableKey:key,mailbox:'http://127.0.0.1:63324',owner:account(owner),fresh,returning:account(returning),stranger:account(stranger),records:{fresh:records.fresh,returning:records.returning}}),{mode:0o600});
+ await writeFile(fixture,JSON.stringify({scope:'synthetic-student-invite-browser',org,publishableKey:key,mailbox:'http://127.0.0.1:63324',owner:account(owner),fresh,returning:account(returning),stranger:account(stranger),lapsed:{...lapsed,link:lapsedLink},records:{fresh:records.fresh,returning:records.returning}}),{mode:0o600});
  const env={...process.env,NEXT_PUBLIC_SUPABASE_URL:offersTarget,NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:key,NEXT_PUBLIC_AURA_NATIVE_NUTRITION:'1',NEXT_PUBLIC_AURA_PERSONAL_NUTRITION:'1',NEXT_PUBLIC_AURA_PRIVATE_PORTAL:'1',NEXT_PUBLIC_AURA_PERSONAL_PLAN:'1',NEXT_PUBLIC_AURA_PRIVATE_DAILY_SESSION:'1',NEXT_TELEMETRY_DISABLED:'1',PLAYWRIGHT_NO_COPY_PROMPT:'1',AURA_E2E_AUTH:'1',AURA_INVITE_BROWSER_FILE:fileURLToPath(fixture),AURA_INVITE_REPORT_FILE:fileURLToPath(report)};
  let failureLog='';
  const node=(args:string[],timeout:number)=>{try{execFileSync(process.execPath,args,{env,cwd:fileURLToPath(app),stdio:'pipe',windowsHide:true,timeout});}catch(e){failureLog=redact(String((e as {stdout?:unknown}).stdout||'')+String((e as {stderr?:unknown}).stderr||''));throw Error('Synthetic '+phase+' failed');}};
@@ -123,20 +138,26 @@ async function run(status:Record<string,string>){
   phase='browser-build';node([fileURLToPath(new URL('node_modules/next/dist/bin/next',app)),'build'],240000);
   phase='real-browser';node([fileURLToPath(new URL('node_modules/@playwright/test/cli.js',app)),'test','--config','playwright.student-invite-local.config.cjs'],300000);
  }catch(e){await writeFile(new URL('browser.failure.private.log',directory),failureLog,{mode:0o600});throw e;}finally{await rm(fixture,{force:true});}
- const observed=JSON.parse(await readFile(report,'utf8')) as {situations:Record<string,{problem:string;confirmed:boolean;seen:string}>;mail:{subject:string}};
- assert.deepEqual(Object.keys(observed.situations).sort(),['confirmation-already-used','existing-email-sign-up','other-account-signed-in','same-tab-link']);
+ const observed=JSON.parse(await readFile(report,'utf8')) as {situations:Record<string,{resolved:boolean;seen:string}>;mail:{subject:string}};
+ assert.deepEqual(Object.keys(observed.situations).sort(),['confirmation-already-used','confirmation-expired','existing-email-sign-up','other-account-signed-in','same-tab-link']);
  assert.equal(link(records.fresh),sql(`select id::text||' active' from auth.users where email='${fresh.email}' and email_confirmed_at is not null`));assert.equal(link(records.returning),returning.id+' active');
  assert.equal(sql(`select count(*) from auth.mfa_factors f join auth.users u on u.id=f.user_id where u.email='${fresh.email}' and f.status='verified'`),'1');
  pass('a new student follows the owner\'s link, creates the account, confirms it through the local mailbox, accepts, reaches the own area and sets up the second factor; sign-in before the confirmation is refused');
  pass('a student who already has an account follows the link, signs in, accepts and reaches the own area');
 
+ // Only this browser's session may end when someone uses another account.
+ assert.equal((await stranger.client.auth.getUser()).data.user?.id,stranger.id);
+ const opens=async(password:string)=>(await plain().auth.signInWithPassword({email:lapsed.email,password})).error===null,valid=[await opens(lapsed.password),await opens(lapsed.second)];assert.equal(valid.filter(Boolean).length,1);
+ for(const [name,o] of Object.entries(observed.situations))assert.equal(o.resolved,true,name);
+ pass('the page helps in the situations that used to leave the student stuck: an invitation pasted in the same tab, another account signed in, a sign-up with an existing email, and a used or expired confirmation link');
+
  phase='evidence';assert.equal(deadlocks(),deadlocksBefore,'The database recorded a deadlock during the rehearsal');
  const evidence={scope:'synthetic-local-student-invite',result:'PASS',completedAt:new Date().toISOString(),apiUrl:offersTarget,
-  filesSha256:Object.fromEntries(await Promise.all(inviteBoundFiles.map(async n=>[n,sha256Lf(await readFile(new URL(n,app),'utf8'))]))),checks,observations:{...observed.situations,confirmationMailSubject:observed.mail.subject},
-  limits:['synthetic local only; not cloud Auth settings, real email delivery or the texts configured there','observations record what the page showed in four awkward situations; they are not approvals of that behaviour','the used confirmation link was tried; an expired one was not','an unconfirmed account gets no session, so the rule itself was tried with a live session whose confirmation date was cleared directly in the disposable database','organizations and records were seeded directly and one invitation was expired directly in the disposable database; invitations, accounts and acceptances used the real pages or API','simultaneous requests: forced once per tested order (both orders for revoke and archive); not a load test','interface flags on: native nutrition, personal nutrition, private portal, personal plan and private daily session; the pages without the private portal flag were not opened','not professional invitations, enabled CAPTCHA, Safari, Firefox or real mobile hardware']};
+  filesSha256:Object.fromEntries(await Promise.all(inviteBoundFiles.map(async n=>[n,sha256Lf(await readFile(new URL(n,app),'utf8'))]))),checks,observations:{...observed.situations,confirmationMailSubject:observed.mail.subject,passwordAfterSecondSignUp:valid[0]?'the first one stays valid; a different one typed the second time is ignored':'the second one replaces the first'},
+  limits:['synthetic local only; not cloud Auth settings, real email delivery or the texts configured there','observations quote the page texts at the time of the run','the confirmation link was expired by moving its date directly in the disposable database','a cloud project that hides existing accounts at sign-up was not tried; the page text covers it but no such answer was received','an unconfirmed account gets no session, so the rule itself was tried with a live session whose confirmation date was cleared directly in the disposable database','organizations and records were seeded directly and one invitation was expired directly in the disposable database; invitations, accounts and acceptances used the real pages or API','simultaneous requests: forced once per tested order (both orders for revoke and archive); not a load test','interface flags on: native nutrition, personal nutrition, private portal, personal plan and private daily session; the pages without the private portal flag were not opened','not professional invitations, enabled CAPTCHA, Safari, Firefox or real mobile hardware']};
  const text=JSON.stringify(evidence,null,2)+'\n';for(const s of secrets)assert.ok(!text.includes(s));assert.ok(!/@example\.invalid|#[0-9a-f]{64}/.test(text));
  await writeFile(new URL('docs/review/student-invite-evidence.json',app),text);
- for(const [name,o] of Object.entries(observed.situations))console.log('OBSERVED '+name+': '+(o.confirmed?'CONFIRMED ':'NOT CONFIRMED ')+o.problem+' | '+o.seen);console.log('OBSERVED mail subject: '+observed.mail.subject);
+ for(const [name,o] of Object.entries(observed.situations))console.log('OBSERVED '+name+': '+(o.resolved?'RESOLVED':'NOT RESOLVED')+' | '+o.seen);console.log('OBSERVED mail subject: '+observed.mail.subject+'; password after a second sign-up: '+(valid[0]?'first':'second'));
  console.log('PASS: student invitation with real local Auth, API, mailbox and browser. No screenshots, traces or videos.');
 }
 async function start(){
