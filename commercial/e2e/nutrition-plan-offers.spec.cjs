@@ -235,4 +235,35 @@ test.describe('withdrawn source and refused writes',()=>{
  test('when the links cannot be read at all, the entry page says that the plan could not be confirmed',async({page})=>{
   const s=await student(page,{start:'/aluno',linked:false});await page.waitForLoadState('networkidle');await expect(warning(page)).toHaveCount(0);s.linkFault=true;await page.evaluate(()=>window.dispatchEvent(new Event('focus')));await expect(warning(page)).toContainText('Não foi possível confirmar se o profissional retirou o teu plano.');await expect(s.link).toHaveCount(0);
  });
+ test('a withdrawal shown by the panel stays visible while it reloads, when every later read fails and in the other areas',async({page})=>{
+  const s=await student(page,{revision:1}),alert=warning(page).getByRole('alert'),shown=s.plan.getByRole('heading',{name:'Plano pessoal anterior'}),reload=()=>s.offers.getByRole('button',{name:'Atualizar entregas',exact:true}).click();
+  // The page itself never managed to read the withdrawal: only the panel knows it.
+  s.alert='broken';s.accepted={offerId:id(8900),documentId:P,documentRevision:1,sourceHash:HASH,source:s.current,acceptedRevision:1,sourceAvailable:false,sourceState:'withdrawn'};
+  await s.open();await expect(s.offers).toContainText('Atenção: o profissional retirou a publicação original.');await expect(warning(page)).toHaveCount(0);
+  let release;s.hold=new Promise(r=>{release=r;});await reload();await expect(s.offers).toContainText('A carregar entregas');await expect(shown).toBeVisible();await expect(alert).toBeVisible();
+  release();s.hold=null;await expect(s.offers).toContainText('Atenção: o profissional retirou a publicação original.');await expect(warning(page)).toHaveCount(0);
+  s.broken=true;await reload();await expect(s.offers).not.toContainText('Atenção');await expect(shown).toBeVisible();await expect(alert).toContainText('Não continues a utilizar esse plano');
+  await s.nav.getByRole('button',{name:'Hoje',exact:true}).click();await expect(alert).toBeVisible();await s.open();await expect(shown).toBeVisible();await expect(alert).toBeVisible();
+ });
+ test('one failed panel read does not hide the warning',async({page})=>{
+  const s=await student(page,{revision:1});s.alert='withdrawn';s.broken=true;await s.open();await expect(s.plan.getByRole('heading',{name:'Plano pessoal anterior'})).toBeVisible();await expect(warning(page).getByRole('alert')).toBeVisible();
+ });
+ for(const known of ['page','panel'])test('after accepting another plan the old withdrawal is forgotten, even if the next check fails: known by the '+known,async({page})=>{
+  const s=await student(page,{revision:1}),alert=warning(page).getByRole('alert');s.alert='withdrawn';
+  if(known==='panel')s.accepted={offerId:id(8900),documentId:P,documentRevision:1,sourceHash:HASH,source:s.current,acceptedRevision:1,sourceAvailable:false,sourceState:'withdrawn'};
+  await s.open();if(known==='page')await expect(alert).toBeVisible();else await expect(s.offers).toContainText('Atenção: o profissional retirou a publicação original.');
+  s.alert='broken';await s.accept();await expect(s.offers).toContainText('É agora a versão 2');await expect(warning(page)).toContainText('Não foi possível confirmar se o profissional retirou o teu plano.');await expect(alert).toHaveCount(0);
+  s.alert='quiet';await page.getByRole('button',{name:'Verificar sessão',exact:true}).click();await expect(warning(page)).toHaveCount(0);
+ });
+ for(const how of ['reload','conflict'])test('a corrected plan accepted on another device clears the old warning after a '+how,async({page})=>{
+  const s=await student(page,{revision:1}),old={offerId:id(8900),documentId:P,documentRevision:1,sourceHash:HASH,source:s.current,acceptedRevision:1,sourceAvailable:false,sourceState:'withdrawn'};s.alert='withdrawn';s.accepted=old;
+  await s.open();await expect(s.offers).toContainText('Atenção: o profissional retirou a publicação original.');
+  s.revision=2;s.accepted={...old,documentRevision:3,acceptedRevision:2,sourceAvailable:true,sourceState:'available'};s.alert='quiet';
+  if(how==='reload')await s.offers.getByRole('button',{name:'Atualizar entregas',exact:true}).click();else{await s.accept();await expect(s.offers).toContainText('Este pedido não alterou nada.');}
+  await expect(s.offers).toContainText('versão pessoal aceite 2');await expect(s.offers).not.toContainText('Atenção');await expect(warning(page)).toHaveCount(0);
+ });
+ test('withdrawing the own copy ends the warning',async({page})=>{
+  const s=await student(page,{revision:1});s.alert='withdrawn';s.accepted={offerId:id(8900),documentId:P,documentRevision:1,sourceHash:HASH,source:s.current,acceptedRevision:1,sourceAvailable:false,sourceState:'withdrawn'};
+  await s.open();await s.offers.getByRole('checkbox',{name:/Confirmo a retirada desta cópia/}).check();await s.offers.getByRole('button',{name:'Retirar a minha cópia',exact:true}).click();await expect(s.offers).toContainText('Cópia retirada na versão 2.');await expect(s.plan).toContainText('Este plano foi retirado.');await expect(warning(page)).toHaveCount(0);
+ });
 });

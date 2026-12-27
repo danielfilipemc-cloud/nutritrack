@@ -12,7 +12,7 @@ type Command=Parameters<Port['decide']>[0];
 type Data={pending:Awaited<ReturnType<Port['pending']>>;accepted:Awaited<ReturnType<Port['accepted']>>;current:Awaited<ReturnType<Reader['read']>>};
 /** Mount with a key per account, organization and student. `planVersion` changes when the
  * plan beside it may have changed; `draftOpen` keeps an unsaved plan draft from being overtaken. */
-export default function NutritionStudentOfferPanel({organizationId,clientId,userId,active,planVersion,draftOpen,onDecided,onDenied,onStateChange,onWarning}:PersonalPlanScope&{active:boolean;planVersion:number;draftOpen:boolean;onDecided:()=>void;onDenied:()=>void;onStateChange:(dirty:boolean,pending:boolean)=>void;onWarning:(shown:boolean)=>void}){
+export default function NutritionStudentOfferPanel({organizationId,clientId,userId,active,planVersion,draftOpen,onDecided,onDenied,onStateChange,onWarning,onReload}:PersonalPlanScope&{active:boolean;planVersion:number;draftOpen:boolean;onDecided:()=>void;onDenied:()=>void;onStateChange:(dirty:boolean,pending:boolean)=>void;onWarning:(shown:boolean)=>void;onReload:()=>void}){
  const [data,setData]=useState<Data|null>(null),[loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[message,setText]=useState({text:'',keep:false}),[attempt,setAttempt]=useState(0),[uncertain,setUncertain]=useState<Command|null>(null),[abandoned,setAbandoned]=useState(false);
  // Outcomes stay until something newer is known; faults disappear with the next read.
  const setMessage=(text:string,keep=false)=>setText({text,keep}),seenPlan=useRef(planVersion),refused=useRef(onDenied);refused.current=onDenied;
@@ -44,7 +44,7 @@ export default function NutritionStudentOfferPanel({organizationId,clientId,user
   catch(e){
    if(ports.current!==item||staleNutrition(e))return;
    if(e instanceof NutritionPersistenceError&&e.kind==='uncertain'){setUncertain(command);setAbandoned(false);return;}
-   if(e instanceof NutritionPersistenceError&&e.kind==='conflict'){setMessage('A entrega ou o teu plano mudou entretanto. Este pedido não alterou nada. Revê a versão atualizada e confirma de novo.',true);setAttempt(n=>n+1);return;}
+   if(e instanceof NutritionPersistenceError&&e.kind==='conflict'){setMessage('A entrega ou o teu plano mudou entretanto. Este pedido não alterou nada. Revê a versão atualizada e confirma de novo.',true);setAttempt(n=>n+1);onReload();return;}
    fault(e);
   }finally{if(ports.current===item)setBusy(false);}
  }
@@ -58,10 +58,10 @@ export default function NutritionStudentOfferPanel({organizationId,clientId,user
   }catch(e){if(ports.current===item&&!staleNutrition(e))fault(e);}
   finally{if(ports.current===item)setBusy(false);}
  }
- const shown=active?data:null,warning=shown?.accepted?.sourceState==='withdrawn',warn=useRef(onWarning);warn.current=onWarning;
- // Tells the page beside it whether this panel is already showing the withdrawal.
- useEffect(()=>{warn.current(warning);},[warning]);
+ const shown=active?data:null,warning=shown?.accepted?.sourceState==='withdrawn'&&shown.current.status==='available',warn=useRef(onWarning);warn.current=onWarning;
+ // Tells the page around it whether this panel is already showing the withdrawal of the plan in use.
+ useEffect(()=>{warn.current(warning);},[warning]);useEffect(()=>()=>warn.current(false),[]);
  return <NutritionStudentOfferControls pending={shown?.pending??null} accepted={shown?.accepted??null} current={shown?.current??null} ready={!!shown} busy={busy||loading} draftOpen={draftOpen}
   message={loading&&active?'A carregar entregas…':message.text} uncertainRequest={uncertain?.requestId??null} abandoned={abandoned} onAbandon={()=>setAbandoned(true)}
-  onCheckReceipt={()=>void check()} onReload={()=>{setMessage('');setAttempt(n=>n+1);}} onDecision={input=>void decide(input)}/>;
+  onCheckReceipt={()=>void check()} onReload={()=>{setMessage('');setAttempt(n=>n+1);onReload();}} onDecision={input=>void decide(input)}/>;
 }

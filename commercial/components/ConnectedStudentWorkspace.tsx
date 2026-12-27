@@ -116,6 +116,9 @@ function ConnectedModules({context,onGuardChange,authorized,revalidation}:{conte
  const [area,setArea]=useState<Area>(firstArea),[plans,setPlans]=useState<ReturnType<typeof parseStudentTrainingPlans>|null>(null),[planId,setPlanId]=useState<string|null>(null),[loading,setLoading]=useState(true),[attempt,setAttempt]=useState(0),[message,setMessage]=useState('');
  // The address only chooses the first area once: later reloads follow the usual start.
  useEffect(()=>{if(offersEnabled&&window.location.hash===planAreaHash)window.history.replaceState(window.history.state,'',window.location.pathname+window.location.search);},[]);
+ const [covered,setCovered]=useState(false),[planReads,setPlanReads]=useState(0),[decisions,setDecisions]=useState(0);
+ // After a decision the panel's warning was about the previous plan.
+ const planChanged=useCallback((decided:boolean)=>{setPlanReads(n=>n+1);if(decided){setCovered(false);setDecisions(n=>n+1);}},[]);
  const guard=useRef<ConnectedGuard>(clean());
  useDraftNavigation(()=>area==='nutrition'||area==='plan'?guard.current:clean(),()=>setMessage('Resolve primeiro a gravação pendente.'));
  const notify=useCallback((g:ConnectedGuard)=>{guard.current=g;onGuardChange(g);},[onGuardChange]);
@@ -143,7 +146,8 @@ function ConnectedModules({context,onGuardChange,authorized,revalidation}:{conte
  return <>
   <StudentModuleNavigation tabs={tabs} area={area} onNavigate={navigate}/>
   <p role="status">{message}</p>
-  {offersEnabled&&area!=='plan'&&<PlanSourceAlert scopes={[scope]} userId={userId} version={revalidation} enabled={authorized} hint="Abre Plano alimentar para o rever."/>}
+  {/* One instance for every area. The deliveries panel needs a recent code and the current link; the plan does not. */}
+  {offersEnabled&&<PlanSourceAlert scopes={[scope]} userId={userId} version={revalidation+':'+planReads+':'+(area==='plan')} decisions={decisions} enabled={authorized} covered={covered} hint={area==='plan'?'':'Abre Plano alimentar para o rever.'}/>}
   {showPlans&&<>{loading?<p>A consultar planos disponibilizados…</p>:plans?<>
    {plans.planIds.length===0?<p>Sem planos disponibilizados ou histórico de treino nesta conta.</p>:<label>Plano de treino<select value={planId??''} onChange={e=>{if(permit()){notify(clean());setPlanId(e.target.value||null);setMessage('');}}}><option value="">Selecionar plano</option>{plans.planIds.map((id,i)=><option value={id} key={id}>Plano {i+1}</option>)}</select></label>}
    {plans.hasMore&&<p>Primeiros 25 planos; poderão existir outros.</p>}
@@ -151,7 +155,7 @@ function ConnectedModules({context,onGuardChange,authorized,revalidation}:{conte
   <button type="button" className="outline" disabled={loading} onClick={()=>{if(permit()){notify(clean());setPlanId(null);setAttempt(n=>n+1);}}}>Atualizar lista de planos</button></>}
   {todayEnabled&&area==='today'&&authorized&&!loading&&<StudentToday key={revalidation+':'+(planId??'none')} scope={scope} userId={userId} day={day} planId={planId} training={training} recovery={ports.recovery} planEnabled={planEnabled} onTraining={()=>navigate('training')} onRecovery={()=>navigate('recovery')} onNutrition={()=>navigate('nutrition')} onPlan={()=>navigate('plan')} onCheckin={checkinEnabled?()=>navigate('checkin'):undefined} onShopping={shoppingEnabled?()=>navigate('shopping'):undefined}/>}
   {todayEnabled&&area==='nutrition'&&<NutritionWorkspace key={identityKey} access="student" org={scope.organizationId} clientId={scope.clientId} userId={userId} onDirtyChange={(dirty,pending=false)=>notify({dirty,pending})}/>}
-  {offersEnabled&&area==='plan'&&<StudentPlanWithOffers key={identityKey} scope={scope} userId={userId} active={authorized} onGuardChange={notify}/>}
+  {offersEnabled&&area==='plan'&&<StudentPlanWithOffers key={identityKey} scope={scope} userId={userId} active={authorized} onGuardChange={notify} onWarning={setCovered} onPlanChange={planChanged}/>}
   {planEnabled&&!offersEnabled&&area==='plan'&&<PersonalMealPlan key={identityKey} org={scope.organizationId} clientId={scope.clientId} userId={userId} active={authorized} onDirtyChange={(dirty,pending=false)=>notify({dirty,pending})}/>}
   {shoppingEnabled&&area==='shopping'&&<ShoppingWorkspace scope={scope} userId={userId} enabled={authorized} onGuardChange={notify}/>}
   {progressEnabled&&area==='progress'&&<ProgressWorkspace scope={scope} userId={userId} audience="student" enabled={authorized} onGuardChange={notify}/>}
