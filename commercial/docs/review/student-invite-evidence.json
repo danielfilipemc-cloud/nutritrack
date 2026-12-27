@@ -1,0 +1,82 @@
+{
+  "scope": "synthetic-local-student-invite",
+  "result": "PASS",
+  "completedAt": "2026-12-27T01:18:17.007Z",
+  "apiUrl": "http://127.0.0.1:63321",
+  "filesSha256": {
+    "scripts/student-invite-local.ts": "077eb307fb0131b9482ddb05c1ab31a7504220e93adc2a07c131f9baf233c736",
+    "scripts/student-invite-sources.ts": "cbb120e874c4b982f8ce79c5af29233c0bc4b8f242802fcbc851510eab10ce57",
+    "scripts/personal-offers-safety.ts": "f4db4a5c4ea0a8ef55627b085a5f979cc5b2e5b128b904aba26ca396c97ea92c",
+    "scripts/personal-offers-sources.ts": "d544af92987cdbce270102d1ded83c74ee1c6b04c1ff62ec6a9effd63b912ba0",
+    "scripts/start-local-validation-wsl.sh": "f080f1bd419c050bcf782d27eaa3f1c6eb6524fde9c2ec6c94ed9890fce944cf",
+    "supabase/local-validation/config.toml": "78a714bfe67a2cf62b3746a53a1e59de37981b23ee710fff65ac02c527bfad19",
+    "supabase/migrations/20261014180741_student_identity_permissions.sql": "02461ce23aac47ab4a55b83b034f277dd82b680a47f6e716e51bf506a36a50d3",
+    "supabase/migrations/20261016231856_sensitive_session_policy.sql": "4015197a3f1eb675dce97d2a501dd2729ce06dc0f0c5d61fe4e0790eb2e19965",
+    "supabase/migrations/20261016233912_sensitive_reads_aal2.sql": "ea31a8b486e68c57724d9316382ef5ab53599a2dae4fb3afc99aeb45caa35a96",
+    "supabase/migrations/20261013181649_client_management.sql": "d8e23c0c154bf508661db71708335c10d591743085605e53ca3698a5209359be",
+    "supabase/migrations/20261013201340_client_conflict_response.sql": "12ee866e584bd7dd797ba0befe8cfa06fd5cba6bdd1369d506a494ae505408e6",
+    "scripts/personal-recipes-sources.ts": "f19c5e2738ea93cfc27b7a6a9cc2dd7e3382c19bc57bc227c6034f6991743a77",
+    "e2e/auth-student-invite-local.spec.cjs": "6fd33d977f624d01263c6bf0ec3483efb407636e6b9a966fe90a5b05c0a2a6fa",
+    "playwright.student-invite-local.config.cjs": "ff648da4ecc171ce3f3bc14479e77419491a7dc1ae14e8ed3e3c109900d225a4",
+    "playwright.config.cjs": "f2ee87d6bc048cd4e2e3ff3aec039a8e5e6daa3c02e08a27e4c90aca77fd41ee",
+    "app/convite/page.tsx": "a4651c0266bb5f27ebe5470a5c83eb664d8b024f4a91fc87bd29eb9a7e5eede4",
+    "app/acessos/page.tsx": "a48eb0651e931b7956749387a83a628d0e864deaadf8d58b2b1d6301abf0c236",
+    "app/aluno/page.tsx": "f42e60ae4cbb44a2ef00394b27ced7f19d680d465329f34787ba261e08303466",
+    "app/seguranca/page.tsx": "135c0d2c6b2a710dbb994a62f0a864b256bd557558fc8050184aa96d2d2265a7",
+    "app/page.tsx": "1b6ff6cf22bc69d209bd37a1c762637ad7b9aeb2695ef2ac0cbaefdb86276f7a",
+    "components/ClientPicker.tsx": "2865fab290c484c86e9cd0f58151407b29ed616e38dd8a1230380a5958c0e91a",
+    "components/SecurityWorkspace.tsx": "95d72d7f42a624ffca91c7bf6e491ac199c097bba967c015843bc6d41ab3782d",
+    "components/ParticipantSessionRequirement.tsx": "f3690d10831a04da3d3ce774fd953a9bd73f8145694547dcb5c5c1140afc24da",
+    "components/SessionActions.tsx": "fb778c46643be2f6b18b0bde667320ef41220f7f861d3c18881a8fd96369cd99",
+    "components/LoginExperience.tsx": "461b184d2bb319e64fd5e63230489436cba176a693412fb86dbd0506437cd395",
+    "components/AuthCaptcha.tsx": "d526bdff5193682a058334da4200f0cb7185f82151e3ba5c7a59e095eaac5ee3",
+    "components/OrganizationSelect.tsx": "670e691c7c7e062e0fb71cbdcd7efb9bd2431d76faff2ec7cca3a326733ba5d8",
+    "components/ProfessionalShell.tsx": "fb9e26c8e501d2cd95c95c38f069002fd1d4abef084aa762228973c403aa1f9f",
+    "components/PersonalMealPlan.tsx": "12a8805ed20a51511d38b901f96ea26a6b93866fac37558b6111d185c3a46415",
+    "lib/clients.ts": "a426c30ecfea693a7ddb79739110c36713f1965e598b4b73192168eb8fb02acd",
+    "lib/supabase.ts": "afa0d2f352c7b0dcf29936ba0e20ff6f21f7a5163f78d33199cca8d2ed6a358e",
+    "lib/password-recovery.ts": "b9eff25ed737d92061a5c99043fbb21392551ee49dc481c65c2f71d214835d5b",
+    "lib/use-professional.ts": "d5fa0bbc9db12b8901582d9605ee649f2cf1eedc3932813b6d96afdca2194f7e",
+    "lib/foundations.ts": "ccfed5cf9fa61de2a1ffc50e472e4bb569d82480d5367e57ea79a1f46796be62",
+    "lib/auth-captcha.ts": "d999afad99e47f19f0ba0d46961da781a90853f8ebb511fa290ce2a7456bcad0"
+  },
+  "checks": [
+    "an invitation is refused for another email, an unconfirmed account, a used, revoked, replaced, expired or invented code, an archived record and a record linked to someone else; every refusal leaves the links and the accepted invitations unchanged, and the right account can still accept",
+    "accepting twice, accepting while the owner revokes and accepting while the record is archived finish without a deadlock in the tested orders: whoever arrives first decides, and only one link exists",
+    "a new student follows the owner's link, creates the account, confirms it through the local mailbox, accepts, reaches the own area and sets up the second factor; sign-in before the confirmation is refused",
+    "a student who already has an account follows the link, signs in, accepts and reaches the own area"
+  ],
+  "observations": {
+    "same-tab-link": {
+      "problem": "the pasted invitation is ignored and cannot be accepted",
+      "confirmed": true,
+      "seen": "code left in the address bar, code field empty, accept button disabled, message: (none); message right after the confirmation: (none)"
+    },
+    "confirmation-already-used": {
+      "problem": "the page does not explain that the confirmation link no longer works",
+      "confirmed": true,
+      "seen": "arrives at /convite?aluno=1, heading: Liga a tua conta ao acompanhamento."
+    },
+    "existing-email-sign-up": {
+      "problem": "the page asks to confirm an email that is never sent",
+      "confirmed": false,
+      "seen": "message: Não foi possível concluir. Confirma os dados e tenta novamente. Emails received after 5 seconds: 0"
+    },
+    "other-account-signed-in": {
+      "problem": "this page has no button to change account",
+      "confirmed": true,
+      "seen": "message: Não foi possível aceitar. O convite pode estar expirado, revogado ou ser para outro email. Confirma também o teu email. Buttons to change account: 0"
+    },
+    "confirmationMailSubject": "Confirm your email address"
+  },
+  "limits": [
+    "synthetic local only; not cloud Auth settings, real email delivery or the texts configured there",
+    "observations record what the page showed in four awkward situations; they are not approvals of that behaviour",
+    "the used confirmation link was tried; an expired one was not",
+    "an unconfirmed account gets no session, so the rule itself was tried with a live session whose confirmation date was cleared directly in the disposable database",
+    "organizations and records were seeded directly and one invitation was expired directly in the disposable database; invitations, accounts and acceptances used the real pages or API",
+    "simultaneous requests: forced once per tested order (both orders for revoke and archive); not a load test",
+    "interface flags on: native nutrition, personal nutrition, private portal, personal plan and private daily session; the pages without the private portal flag were not opened",
+    "not professional invitations, enabled CAPTCHA, Safari, Firefox or real mobile hardware"
+  ]
+}
