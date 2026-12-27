@@ -1,7 +1,7 @@
 {
   "scope": "synthetic-local-personal-offers",
   "result": "PASS",
-  "completedAt": "2026-12-26T23:39:24.952Z",
+  "completedAt": "2026-12-27T00:12:29.603Z",
   "apiUrl": "http://127.0.0.1:63321",
   "migrationCount": 19,
   "migrationSha256": {
@@ -51,11 +51,13 @@
     "review/nutrition-plan-offer-lifecycle-v2.sql": "081c72633729ed5a6db485cfda48e38bf10f9b1a4f17437571ddfea80cbb967e",
     "review/nutrition-personal-frozen-recipes-v2.sql": "e194db51807557345a7a4bfc9766682a9de51b4a305a3c04aab62a2783f57f05",
     "review/nutrition-personal-plan-lock-order-v3.sql": "87e319911fcf9378292ea7246fb773d656d36f7274815d39a1105643d210bdcc",
-    "review/nutrition-daily-meal-lock-order-v1.sql": "ae2aebb45bd1248a42d08b1c8770426261623cafdf5d8b5184f6a353528a4eec"
+    "review/nutrition-daily-meal-lock-order-v1.sql": "ae2aebb45bd1248a42d08b1c8770426261623cafdf5d8b5184f6a353528a4eec",
+    "review/nutrition-daily-targets-lock-order-v1.sql": "f09b995cee247d8d7088b7f2be9af31b45dcf43e0129dee5423ada23b376b78e"
   },
+  "packageLockSha256": "282803f0ae32f15aff2571f35905cc76cd274759a3120300cb6177c2580ebea6",
   "filesSha256": {
-    "scripts/personal-offers-local.ts": "3619c0555cc8d7c252c5cb1f27d89749f7221631b02221fa603ed3272e00e59e",
-    "scripts/personal-offers-sources.ts": "fe4fcec0ab73d3caaa62f69450a44f6e0ab38ceffe7bbd5dd2b3dc4503c59c37",
+    "scripts/personal-offers-local.ts": "1c917108f8bb7a69f371bb8638f042115cbaf37daa7e327d759057b39cff23a7",
+    "scripts/personal-offers-sources.ts": "d544af92987cdbce270102d1ded83c74ee1c6b04c1ff62ec6a9effd63b912ba0",
     "scripts/personal-offers-safety.ts": "f4db4a5c4ea0a8ef55627b085a5f979cc5b2e5b128b904aba26ca396c97ea92c",
     "scripts/personal-recipes-sources.ts": "f19c5e2738ea93cfc27b7a6a9cc2dd7e3382c19bc57bc227c6034f6991743a77",
     "scripts/migration-bundle.ts": "13e28609a2d2c5999916dae673292b728696382c5fb389935f652375d8feba98",
@@ -98,13 +100,15 @@
     "losing nutrition, assignment or profile rights invalidates earlier offers permanently, even after the right returns; a newly authorised colleague can cancel",
     "simultaneous accept and cancel, double acceptance, and acceptance with a personal edit leave a single coherent result",
     "a meal saved under the daily session and a staff change to the same student record both finish in either arrival order, without a deadlock; a meal that waits for the archiving of the record is refused and leaves nothing",
+    "the first reference of a day is refused and leaves nothing when the record is archived while it waits; when it arrives first it is saved and the archiving follows, without a deadlock",
+    "a meal, a daily reference and a personal plan change each give up after about 5 seconds behind a held organization row, keep nothing, and the same requests succeed afterwards",
     "removing the assignment, the nutrition or profile right, the team membership, the student link or archiving the record at the same time as an acceptance both finish without a deadlock in either arrival order: removal first refuses the acceptance and writes nothing, acceptance first keeps one private copy; rights lost by the professional never revive the offer",
     "after the professional loses the assignment, repeating the same acceptance returns the same receipt without a second copy, and the student can still withdraw the accepted plan",
     "removals made directly in the tables: an unlinked student is refused; an acceptance does not wait for an uncommitted removal of the professional and the copy is then marked as having lost its authority; locking the organization row first makes that acceptance wait and be refused",
     "another student, another organization, a session without second factor, an ended session, a revoked link and anonymous requests are refused; revocation during a personal edit completes cleanly",
     "the existing student page shows no plan before consent, the accepted plan with its manual meal, frozen recipe and frozen alternative, and then the withdrawn state with history exported",
     "with the delivery buttons and two real sessions, the professional offers, reissues and cancels, and the student follows the link on the entry page, reviews, accepts and withdraws; an acceptance whose answer was lost is recovered by its receipt without a second request; the professional list is identical before and after acceptance; a revoked link clears the student page and removes the recipient and the offer button from the professional page",
-    "source files match their reviewed identities; every function defined by the offer, frozen recipe and lock order files is installed with exactly that text, and the meal function has the corrected daily session gate; every public offer function runs with the caller rights, is closed to anonymous access and has a fixed search path"
+    "source files match their reviewed identities; every function defined by the offer, frozen recipe and lock order files is installed with exactly that text, and the meal and daily reference functions have the corrected daily session gate and, with personal plan changes, the 5 second limit; every public offer function runs with the caller rights, is closed to anonymous access and has a fixed search path"
   ],
   "limits": [
     "synthetic local only; not cloud activation, upgrade of a populated installation or operational recovery",
@@ -112,8 +116,10 @@
     "conflicts, uncertain offers and uncertain cancellations through the buttons are covered with simulated answers only",
     "expired second factor is covered only by the in-memory rehearsal",
     "organizations, clients and account links were seeded directly in the disposable database, as were the thirty-day session preference, the restored links after revocation (keeping the original link date, unlike a new invitation) and the restored team membership; professional rights, documents and offers used the real API",
-    "simultaneous requests: each forced once per tested arrival order (both orders for accept/cancel, accept/edit, revoke/edit, meal/record and accept against each of the six removals; archiving only before the meal; direct removals in one order); the database deadlock counter did not change; not a load test",
-    "identity of the first 20 sources comes from a local installation marker; only the functions of the five delivery files and the corrected meal gate were read back from the database",
+    "simultaneous requests: each forced once per tested arrival order (both orders for accept/cancel, accept/edit, revoke/edit, meal/record, daily reference/record and accept against each of the six removals; archiving only before the meal; direct removals in one order); the database deadlock counter did not change; not a load test",
+    "the 5 second limit was exercised once for the three student writes, behind a test transaction holding only the organization row; it applies to each lock, not to the whole request, and the professional meal path received it without being exercised",
+    "identity of the first 20 sources comes from a local installation marker; only the functions of the five delivery files, the two corrected gates and the three wait limits were read back from the database",
+    "package-lock.json is recorded for information and is not compared by the tests",
     "not Safari, Firefox or real Android hardware"
   ]
 }

@@ -16,7 +16,7 @@ scripts/privacy-schema-inventory.sql é um SELECT local, fora de migrations/prep
 | Privacidade | consent_records, privacy_requests, privacy_reviews, foundation_events, privacy_cases_v1, privacy_case_events_v1, privacy_case_receipts_v1, privacy_retention_proposals_v1 | separar evidência mínima de identidade/conteúdo; referência interna não é autorização nem prova de anonimização |
 | Adiados/exteriores | fotos, comunicação, check-ins, CRM/finanças, storage, Auth, caches, logs, backups e ficheiros exportados | inventário e dependências próprias antes de qualquer piloto que os inclua; não os ativar agora |
 ## Mapa completo por tabela (26/12/2026)
-Substitui o mapa inicial como referência; o anterior fica como histórico. Base: 19 migrações, 26 fontes das ofertas e 13 dos restantes módulos. O tratamento de todas as tabelas continua **por decidir**: nada aqui aprova apagar, anonimizar ou guardar.
+Substitui o mapa inicial como referência; o anterior fica como histórico. Base: 19 migrações, 27 fontes das ofertas e 13 dos restantes módulos. O tratamento de todas as tabelas continua **por decidir**: nada aqui aprova apagar, anonimizar ou guardar.
 O teste `tests/privacy-erasure-map.test.ts` compara as colunas Conta, Ficha e Ao apagar com a estrutura real. Também falha se qualquer tabela ganhar, perder ou mudar o tipo de uma coluna: nesse caso é preciso reler a tabela e atualizar a impressão seguinte.
 Impressão da estrutura (SHA-256 de tabelas, colunas e tipos): `e8d64fa50a73b9faeccf24019908a7bec7b3bf90f06011c10580e2fd56443778`
 
