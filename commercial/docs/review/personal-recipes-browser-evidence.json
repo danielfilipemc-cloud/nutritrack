@@ -27,16 +27,16 @@
     "playwright.config.cjs": "f2ee87d6bc048cd4e2e3ff3aec039a8e5e6daa3c02e08a27e4c90aca77fd41ee",
     "app/aluno/page.tsx": "f42e60ae4cbb44a2ef00394b27ced7f19d680d465329f34787ba261e08303466",
     "components/PersonalMealPlan.tsx": "12a8805ed20a51511d38b901f96ea26a6b93866fac37558b6111d185c3a46415",
-    "components/PersonalPlanControls.tsx": "d422da3a3ca805fc6c6c9b0ebeb9ba754556c297bf78c8f2f6edda2349603cb5",
+    "components/PersonalPlanControls.tsx": "e148a75d2c8ead3d6a4ac3a834cbdc5d483183f2cdf443fe3bd19189b0f223bd",
     "components/NutritionPlanEditor.tsx": "f24b64de4739d2dc5322702f72118d6e9ce1de11918cde2650a6b3c7b043d1c6",
     "components/NutritionFoodEditor.tsx": "9f6e966b0e75a6b747d1e61b5d5fa92092505d1f344a2abe2711a849127865f3",
     "lib/nutrition-contract.ts": "b3a10ad05381b24f56c699e19b6fd6156bcde70f7d308f1fe95657a2ec82e809",
-    "lib/nutrition-persistence.ts": "4ba3a34f067f7f033852c9980aebd0711049b2a185f0e74ce9262e1e3d4c229c",
+    "lib/nutrition-persistence.ts": "b29802fc788573160d371fca39282ace38b3ee9599f7f187ecffe50a557a6f6b",
     "lib/nutrition-plan-editor.ts": "4429791608b6851a0720af92a01963d2772fd205ec6bd4a7cfad6519fdf23220",
     "lib/nutrition-editor.ts": "f60605408fb4b96348dea3f582dd35cf1c132fbd0cc1cb8589b06829cb5bdfae",
     "lib/nutrition-document-command.ts": "ea5e28ea4e12635352bdd5ab54cda8902f1564bf7ca76da833dcc9295ca84516",
     "lib/nutrition-personal-plan.ts": "daaa5ee3ecc88d582e1bbf1290192216a27e7de605fb7cf77be9cc4696ca275a",
-    "lib/nutrition-personal-plan-changes.ts": "ef2fdadf6b55d151c4d97889922a4c012b20bd770c992ada3337c588578c44fa"
+    "lib/nutrition-personal-plan-changes.ts": "abaddf61754caf155072e451bffea27455b1e4f485abdf5ca809aa442acdcd92"
   },
   "checks": [
     "real password login and TOTP/AAL2 shows frozen recipe title, preparation notes, version, every ingredient with grams and plan totals, as main dish and as alternative",

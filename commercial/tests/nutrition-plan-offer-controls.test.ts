@@ -68,6 +68,11 @@ test('an unsaved plan draft blocks both decisions and explains why',()=>{
  const html=renderToStaticMarkup(createElement(NutritionStudentOfferControls,{...common,ready:true,pending,accepted,current,draftOpen:true,onDecision:never}));
  assert.match(html,/Guarda ou descarta esse rascunho antes de aceitar ou retirar/);assert.equal((html.match(/<fieldset disabled/g)||[]).length,2);
 });
+test('a plan above the delivery limit is said before any request and cannot be offered',()=>{
+ const meal=planBody().meals[0],large=(notes:string,n:number)=>({...planBody(),meals:Array.from({length:12},(_,i)=>({...meal,id:id(8100+i),alternatives:Array.from({length:n},(_,j)=>({id:id(8200+i*20+j),label:'Alternativa',dish:{source:'recipe' as const,recipeId:id(8700),revision:1,snapshot:{title:'Receita',notes,items:recipeBody().items}}}))}))});
+ const html=(body:unknown)=>renderToStaticMarkup(createElement(NutritionStaffOfferControls,{...common,ready:true,publication:{documentId:id(8001),kind:'plan',revision:2,status:'published',body,reason:'Fictício',recordedBy:id(2)} as never,recipient:{recipientId:id(4),linkedAt:'2026-01-01T00:00:00Z',clientName:'Aluno Fictício'},offers:{offers:[],nextCursor:null},onOffer:never,onCancel:never,onMore:never}));
+ assert.match(html(large('curta',1)),/Disponibilizar versão/);const refused=html(large('n'.repeat(1900),4));assert.match(refused,/demasiado grande para ser entregue/);assert.doesNotMatch(refused,/Disponibilizar versão/);
+});
 test('an uncertain cancellation asks for the delivery state, never promises a receipt',()=>{
  const props={...common,ready:true,publication:null,recipient:null,offers:{offers:[],nextCursor:null},onOffer:never,onCancel:never,onMore:never,uncertainRequest:offerId,uncertainCancel:true,onAbandon:never};
  const html=renderToStaticMarkup(createElement(NutritionStaffOfferControls,props));
@@ -79,4 +84,10 @@ test('guards of sections shown together never erase each other; pilot builds ref
  assert.deepEqual(combineGuards({dirty:true,pending:false},clean),{dirty:true,pending:false});assert.deepEqual(combineGuards(clean,{dirty:true,pending:true}),{dirty:true,pending:true});assert.deepEqual(combineGuards(clean,clean),clean);
  const refused=(value?:string)=>checkPublicEnvironment({AURA_RELEASE_PROFILE:'pilot',NEXT_PUBLIC_AURA_PLAN_OFFERS:value}).some(x=>x.code==='PLAN_OFFERS_NOT_APPROVED_FOR_PILOT');
  assert.ok(refused('1'));assert.ok(refused('true'));assert.ok(!refused('0'));assert.ok(!refused());
+});
+test('delivery cannot be switched on without the student pages that show it, nor without a local profile',()=>{
+ const all={AURA_RELEASE_PROFILE:'local',NEXT_PUBLIC_AURA_PLAN_OFFERS:'1',...Object.fromEntries(['CONNECTED_STUDENT','AUTHENTICATED_OVERVIEW','PERSONAL_NUTRITION','PRIVATE_DAILY_SESSION','TODAY','PERSONAL_PLAN'].map(n=>['NEXT_PUBLIC_AURA_'+n,'1']))} as Record<string,string>;
+ const codes=(env:Record<string,string|undefined>)=>checkPublicEnvironment(env).map(x=>x.code).filter(c=>c.startsWith('PLAN_OFFERS'));
+ assert.deepEqual(codes(all),[]);for(const n of Object.keys(all).slice(2)){assert.deepEqual(codes({...all,[n]:'0'}),['PLAN_OFFERS_STUDENT_SIDE_INCOMPLETE'],n);assert.deepEqual(codes({...all,[n]:'0',NEXT_PUBLIC_AURA_PLAN_OFFERS:'0'}),[]);}
+ assert.deepEqual(codes({...all,AURA_RELEASE_PROFILE:undefined}),['PLAN_OFFERS_LOCAL_PROFILE_REQUIRED']);
 });

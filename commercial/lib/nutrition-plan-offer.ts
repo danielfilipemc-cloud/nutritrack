@@ -1,6 +1,6 @@
 // Transport used only behind NEXT_PUBLIC_AURA_PLAN_OFFERS (off by default). All authority
 // remains in the reviewed SQL candidate. Preserve exact request IDs on retry.
-import {NutritionPersistenceError,type NutritionRpcClient} from './nutrition-persistence';
+import {NutritionPersistenceError,undoneWrite,type NutritionRpcClient} from './nutrition-persistence';
 import {nutritionRequest} from './nutrition-request';
 import {waterObject as object,waterId as uuid,waterRevision as revision} from './nutrition-water-command';
 import {projectFrozenPlanForReview} from './nutrition-plan-handoff';
@@ -27,7 +27,7 @@ export function createNutritionPlanOfferPort(client:NutritionRpcClient,scope:Sco
   catch{active(role);throw new NutritionPersistenceError(write?'uncertain':'unavailable');}
   active(role);
   if(!result||typeof result!=='object'||!Object.hasOwn(result,'data')||!Object.hasOwn(result,'error'))throw new NutritionPersistenceError(write?'uncertain':'invalid-response');
-  if(result.error)throw new NutritionPersistenceError(['42501','PT403'].includes(result.error.code||'')?'denied':result.error.code==='PT409'?'conflict':['42883','PGRST202'].includes(result.error.code||'')?'unavailable':write?'uncertain':'unavailable');
+  if(result.error)throw new NutritionPersistenceError(['42501','PT403'].includes(result.error.code||'')?'denied':result.error.code==='PT409'?'conflict':['42883','PGRST202'].includes(result.error.code||'')?'unavailable':write?undoneWrite(result.error.code)||'uncertain':'unavailable');
   return result.data;
  }
  return {

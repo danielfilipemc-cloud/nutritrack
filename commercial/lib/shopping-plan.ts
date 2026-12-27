@@ -1,3 +1,4 @@
+import {frozenDishItems} from './nutrition-document-estimates';
 import {parsePersonalPlanState,type PersonalPlanScope} from './nutrition-personal-plan';
 import type {NutritionItemV1} from './nutrition-command';
 import type {StudentOverviewPort,StudentScope} from './authenticated-student-overview';
@@ -28,10 +29,7 @@ function food(item:NutritionItemV1):ShoppingFood{
 export function shoppingPlan(raw:unknown,scope:PersonalPlanScope):ShoppingPlan{
  const v=parsePersonalPlanState(raw,scope);
  if(v.status!=='available'||!v.body)return {revision:v.revision,status:v.status,meals:[]};
- const option=(id:string,label:string,dish:NonNullable<typeof v.body>['meals'][number]['primary']):ShoppingOption=>{
-  if(dish.source!=='manual')return fail();
-  return {id,label,items:dish.items.map(food)};
- };
+ const option=(id:string,label:string,dish:NonNullable<typeof v.body>['meals'][number]['primary']):ShoppingOption=>({id,label,items:frozenDishItems(dish).map(food)});
  return {revision:v.revision,status:v.status,meals:v.body.meals.map(m=>({id:m.id,label:m.label,options:[option(primaryKey(m.id),'Opção principal',m.primary),...m.alternatives.map(a=>option(a.id,a.label,a.dish))]}))};
 }
 export function initialShoppingChoices(plan:ShoppingPlan,days:number):ShoppingChoice{

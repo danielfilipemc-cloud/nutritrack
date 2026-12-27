@@ -9,8 +9,10 @@ export type NutritionRpcClient = {rpc(name:string,args:Record<string,unknown>):{
 export type NutritionReceipt = {mealId:string;revision:number;replayed?:boolean};
 export type PersistedNutritionMeal = {mealId:string;revision:number;consumedOn:string;mealKind:NutritionCommandV1['mealKind'];status:'recorded'|'voided';items:NutritionCommandV1['items']};
 export class NutritionPersistenceError extends Error {
- constructor(public readonly kind:'stale'|'denied'|'conflict'|'unavailable'|'uncertain'|'invalid-response') {super({stale:'O contexto mudou. Ignora a resposta anterior.',denied:'Sem acesso a estes registos.',conflict:'O registo foi alterado. Revê o histórico antes de voltar a guardar.',unavailable:'A persistência nutricional ainda não está disponível.',uncertain:'Não foi possível confirmar a operação. Consulta o recibo antes de repetir.', 'invalid-response':'A resposta não corresponde ao contrato nutricional.'}[kind]);}
+ constructor(public readonly kind:'stale'|'denied'|'conflict'|'unavailable'|'uncertain'|'invalid-response'|'refused'|'busy') {super({stale:'O contexto mudou. Ignora a resposta anterior.',denied:'Sem acesso a estes registos.',conflict:'O registo foi alterado. Revê o histórico antes de voltar a guardar.',unavailable:'A persistência nutricional ainda não está disponível.',uncertain:'Não foi possível confirmar a operação. Consulta o recibo antes de repetir.', 'invalid-response':'A resposta não corresponde ao contrato nutricional.',refused:'O pedido foi recusado e nada foi gravado. Revê os dados antes de tentar de novo.',busy:'O serviço estava ocupado e nada foi gravado. Podes tentar de novo.'}[kind]);}
 }
+/** Answers in which the database itself says the whole write was undone. Anything else unknown stays uncertain. */
+export const undoneWrite=(code?:string):'refused'|'busy'|null=>code==='22023'||code==='23514'?'refused':code==='55P03'?'busy':null;
 const invalid=():never=>{throw new NutritionPersistenceError('invalid-response');};
 function uuid(v:unknown):string{if(typeof v!=='string'||!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(v))throw new TypeError('Identificador inválido.');return v.toLowerCase();}
 function object(v:unknown,fields:string[]):Record<string,unknown>{if(!v||typeof v!=='object'||Array.isArray(v)||Object.keys(v).length!==fields.length||fields.some(k=>!Object.hasOwn(v,k)))return invalid();return v as Record<string,unknown>;}
@@ -37,7 +39,7 @@ export function createNutritionPersistence(client:NutritionRpcClient,context:{or
   try{result=await nutritionRequest(controller.signal,signal=>client.rpc(name,{p_org:org,p_client:pupil,...args}).abortSignal(signal));}catch{active();throw new NutritionPersistenceError(mutation?'uncertain':'unavailable');}
   active();
   if(!result||typeof result!=='object'||!Object.hasOwn(result,'data')||!Object.hasOwn(result,'error'))throw new NutritionPersistenceError(mutation?'uncertain':'invalid-response');
-  if(result.error){const code=result.error.code;throw new NutritionPersistenceError(code==='42501'||code==='PT403'?'denied':code==='PT409'?'conflict':code==='42883'||code==='PGRST202'?'unavailable':mutation?'uncertain':'unavailable');}
+  if(result.error){const code=result.error.code;throw new NutritionPersistenceError(code==='42501'||code==='PT403'?'denied':code==='PT409'?'conflict':code==='42883'||code==='PGRST202'?'unavailable':mutation?undoneWrite(code)||'uncertain':'unavailable');}
   return result.data;
  }
  return {

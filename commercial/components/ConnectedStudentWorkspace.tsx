@@ -19,6 +19,7 @@ import StudentToday from './StudentToday';
 import NutritionWorkspace from './NutritionWorkspace';
 import PersonalMealPlan from './PersonalMealPlan';
 import StudentPlanWithOffers from './StudentPlanWithOffers';
+import PlanSourceAlert from './PlanSourceAlert';
 import {planAreaHash,studentPlanOffersEnabled} from '../lib/student-plan-offers';
 import {useDraftNavigation} from '../lib/use-draft-navigation';
 import StudentModuleNavigation from './StudentModuleNavigation';
@@ -142,6 +143,7 @@ function ConnectedModules({context,onGuardChange,authorized,revalidation}:{conte
  return <>
   <StudentModuleNavigation tabs={tabs} area={area} onNavigate={navigate}/>
   <p role="status">{message}</p>
+  {offersEnabled&&area!=='plan'&&<PlanSourceAlert scopes={[scope]} userId={userId} version={revalidation} enabled={authorized} hint="Abre Plano alimentar para o rever."/>}
   {showPlans&&<>{loading?<p>A consultar planos disponibilizados…</p>:plans?<>
    {plans.planIds.length===0?<p>Sem planos disponibilizados ou histórico de treino nesta conta.</p>:<label>Plano de treino<select value={planId??''} onChange={e=>{if(permit()){notify(clean());setPlanId(e.target.value||null);setMessage('');}}}><option value="">Selecionar plano</option>{plans.planIds.map((id,i)=><option value={id} key={id}>Plano {i+1}</option>)}</select></label>}
    {plans.hasMore&&<p>Primeiros 25 planos; poderão existir outros.</p>}

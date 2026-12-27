@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createNutritionPlanOfferPort} from '../lib/nutrition-plan-offer';
 import {NutritionPersistenceError,type NutritionRpcClient} from '../lib/nutrition-persistence';
+import {createPersonalPlanChanges} from '../lib/nutrition-personal-plan-changes';
+import {readPlanSourceWithdrawn} from '../lib/plan-source-alert';
 import {id} from './foundation-fixture';
 import {planBody,recipeBody} from './native-document-fixture';
 import {projectFrozenPlanForReview} from '../lib/nutrition-plan-handoff';
@@ -122,4 +124,20 @@ test('RN-10: newest-first delivery pages accept opaque UUID cursors and reject d
  const staff=createNutritionPlanOfferPort({rpc(){return {abortSignal:async()=>({data:reply,error:null})};}},actor,'staff');
  assert.deepEqual(await staff.staffOffers(id(16003)),reply);
  for(const offers of [[earlier,recent],[recent,tie],[recent,recent]]){reply={offers,nextCursor:null};await assert.rejects(staff.staffOffers(),kind('invalid-response'));}
+});
+
+test('a write the database says it undid is not reported as uncertain; unknown codes and lost answers still are',async()=>{
+ let code='';const client:NutritionRpcClient={rpc(){return {abortSignal:async()=>({data:null,error:{code}})};}};
+ const staff=createNutritionPlanOfferPort(client,actor,'staff'),student=createNutritionPlanOfferPort(client,scope,'student'),changes=createPersonalPlanChanges(client,scope);
+ const writes=[()=>staff.offer({recipientId:scope.userId,linkedAt:'2026-01-01T00:00:00Z',documentId,documentRevision:2,requestId}),()=>staff.cancel(offerId),()=>student.decide(decision),()=>changes.save({contractVersion:1,requestId,expectedRevision:1,operation:'feedback',body:null,comment:'Synthetic feedback'})];
+ for(const [c,expected] of [['22023','refused'],['23514','refused'],['55P03','busy'],['XX000','uncertain'],['','uncertain'],['57014','uncertain']]){code=c;for(const w of writes)await assert.rejects(w(),kind(expected),c);}
+ code='55P03';await assert.rejects(student.pending(),kind('unavailable'));
+});
+test('the withdrawn source warning is bound to its scope and never read as safe when it fails',async()=>{
+ let data:unknown=null,error:{code:string}|null=null;const calls:{name:string;args:Record<string,unknown>}[]=[],signal=new AbortController().signal;
+ const client:NutritionRpcClient={rpc(name,args){calls.push({name,args});return {abortSignal:async()=>({data,error})};}},read=()=>readPlanSourceWithdrawn(client,scope,signal);
+ for(const sourceWithdrawn of [true,false]){data={scope,sourceWithdrawn};assert.equal(await read(),sourceWithdrawn);}
+ assert.deepEqual(calls[0],{name:'aura_student_plan_source_alert_v1',args:{p_org:scope.organizationId,p_client:scope.clientId}});
+ for(const bad of [null,{scope,sourceWithdrawn:'false'},{scope:{...scope,userId:id(9)},sourceWithdrawn:false},{scope,sourceWithdrawn:false,extra:1}]){data=bad;await assert.rejects(read(),kind('invalid-response'));}
+ error={code:'42501'};await assert.rejects(read(),kind('denied'));error={code:'PGRST202'};await assert.rejects(read(),kind('unavailable'));
 });

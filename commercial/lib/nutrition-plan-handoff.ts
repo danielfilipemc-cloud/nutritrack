@@ -33,6 +33,12 @@ export function projectPublishedPlanForReview(value:unknown,expected:{documentId
  return {source:{documentId,revision:sourceRevision},body,recipeReferences};
 }
 
+/** Size as the database measures a plan (jsonb text), so a plan that can never be delivered is said beforehand. */
+export const planDeliveryLimit=65536;
+export function planDeliveryBytes(body:unknown):number{
+ const text=(v:unknown):string=>Array.isArray(v)?'['+v.map(text).join(', ')+']':v&&typeof v==='object'?'{'+Object.entries(v).map(([k,x])=>JSON.stringify(k)+': '+text(x)).join(', ')+'}':JSON.stringify(v);
+ return new TextEncoder().encode(text(body)).byteLength;
+}
 /** V2 candidate: retain complete frozen recipes in the private copy. The old
  * projection is retained for the historical 20/22-source rehearsals only. */
 export function projectFrozenPlanForReview(value:unknown,expected:{documentId:string;revision:number}):Omit<ReviewedPlanProjection,'body'>&{body:PlanBody<FrozenDish>}{

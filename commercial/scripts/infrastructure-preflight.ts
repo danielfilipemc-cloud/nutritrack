@@ -60,6 +60,11 @@ export function checkPublicEnvironment(env:Record<string,string|undefined>):Find
  // A dedicated pilot entry exists but the legacy homepage is still unmodified.
  // Plan delivery was only rehearsed locally with synthetic accounts.
  if(profile==='pilot'&&env.NEXT_PUBLIC_AURA_PLAN_OFFERS&&env.NEXT_PUBLIC_AURA_PLAN_OFFERS!=='0')add('PLAN_OFFERS_NOT_APPROVED_FOR_PILOT','release');
+ if(env.NEXT_PUBLIC_AURA_PLAN_OFFERS&&env.NEXT_PUBLIC_AURA_PLAN_OFFERS!=='0'){
+  if(!profile)add('PLAN_OFFERS_LOCAL_PROFILE_REQUIRED','release');
+  // The student side needs all of these: otherwise plans would be delivered to nobody.
+  if(['CONNECTED_STUDENT','AUTHENTICATED_OVERVIEW','PERSONAL_NUTRITION','PRIVATE_DAILY_SESSION','TODAY','PERSONAL_PLAN'].some(name=>env['NEXT_PUBLIC_AURA_'+name]!=='1'))add('PLAN_OFFERS_STUDENT_SIDE_INCOMPLETE','release');
+ }
  if(profile==='pilot'&&captcha==='1')add('CAPTCHA_PILOT_NOT_APPROVED','auth');
  if(profile&&profile!=='local'&&profile!=='pilot'&&profile!=='b2b-rehearsal')add('UNKNOWN_RELEASE_PROFILE','release');
  if(profile==='b2b-rehearsal'){

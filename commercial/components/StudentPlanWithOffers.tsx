@@ -4,15 +4,16 @@ import type {StudentScope} from '../lib/authenticated-student-overview';
 import {combineGuards,type ConnectedGuard} from '../lib/connected-student-context';
 import NutritionStudentOfferPanel from './NutritionStudentOfferPanel';
 import PersonalMealPlan from './PersonalMealPlan';
+import PlanSourceAlert from './PlanSourceAlert';
 const clean:ConnectedGuard={dirty:false,pending:false};
 /** Places the deliveries above the unchanged personal plan. Both report unsaved work;
  * neither report may erase the other's. */
 export default function StudentPlanWithOffers({scope,userId,active,onGuardChange}:{scope:StudentScope;userId:string;active:boolean;onGuardChange:(guard:ConnectedGuard)=>void}){
  const guards=useRef({offer:clean,plan:clean});
- const [draftOpen,setDraftOpen]=useState(false),[deciding,setDeciding]=useState<'no'|'waiting'|'left'>('no'),[planVersion,setPlanVersion]=useState(0),[reading,setReading]=useState(true);
+ const [draftOpen,setDraftOpen]=useState(false),[deciding,setDeciding]=useState<'no'|'waiting'|'left'>('no'),[planVersion,setPlanVersion]=useState(0),[reading,setReading]=useState(true),[warned,setWarned]=useState(false),[decisions,setDecisions]=useState(0);
  // Pausing the plan for one render makes it read again without unmounting, so a draft survives.
  useEffect(()=>{if(!reading)setReading(true);},[reading]);
- const reread=useCallback(()=>setReading(false),[]);
+ const reread=useCallback(()=>{setReading(false);setDecisions(n=>n+1);},[]);
  const report=useCallback((part:'offer'|'plan',dirty:boolean,pending:boolean)=>{
   const before=guards.current[part],open=dirty||pending;guards.current[part]={dirty,pending};
   onGuardChange(combineGuards(guards.current.offer,guards.current.plan));
@@ -23,7 +24,9 @@ export default function StudentPlanWithOffers({scope,userId,active,onGuardChange
   if(before.pending&&!pending||(before.dirty||before.pending)&&!open)setPlanVersion(n=>n+1);
  },[onGuardChange]);
  return <>
-  <NutritionStudentOfferPanel {...scope} userId={userId} active={active} planVersion={planVersion} draftOpen={draftOpen} onDecided={reread} onDenied={reread} onStateChange={(dirty,pending)=>report('offer',dirty,pending)}/>
+  <NutritionStudentOfferPanel {...scope} userId={userId} active={active} planVersion={planVersion} draftOpen={draftOpen} onDecided={reread} onDenied={reread} onStateChange={(dirty,pending)=>report('offer',dirty,pending)} onWarning={setWarned}/>
+  {/* The panel needs a recent code and the current link; the plan below does not. Whenever the panel cannot warn, this does. */}
+  {!warned&&<PlanSourceAlert scopes={[scope]} userId={userId} version={planVersion+decisions} enabled={active} hint=""/>}
   {deciding==='waiting'&&<p>Os ajustes ao plano ficam bloqueados até o pedido acima estar confirmado.</p>}
   {deciding==='left'&&<p>O pedido acima ficou por confirmar, por isso o plano continua bloqueado nesta vista. Para o desbloquear, sai desta área, confirma a saída e volta a abrir Plano alimentar: vês então o estado atual do plano.</p>}
   <fieldset disabled={deciding!=='no'} aria-label="Plano pessoal" style={{border:0,margin:0,padding:0,minWidth:0}}>

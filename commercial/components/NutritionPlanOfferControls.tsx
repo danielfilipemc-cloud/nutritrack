@@ -5,6 +5,7 @@ import React from 'react';
 import type {createNutritionPlanOfferPort} from '../lib/nutrition-plan-offer';
 import type {DocumentVersion} from '../lib/nutrition-document-persistence';
 import type {FrozenDish,PlanBody} from '../lib/nutrition-document-command';
+import {planDeliveryBytes,planDeliveryLimit} from '../lib/nutrition-plan-handoff';
 import type {PersonalPlanState} from '../lib/nutrition-personal-plan';
 type Port=ReturnType<typeof createNutritionPlanOfferPort>;
 type Recipient=Awaited<ReturnType<Port['recipient']>>;
@@ -31,14 +32,14 @@ export function NutritionStaffOfferControls(props:StatusProps&{
 }){
  const {publication,recipient,offers,ready,busy,uncertainRequest,onOffer,onCancel,onMore}=props;
  const [confirmed,setConfirmed]=React.useState(''),[cancelConfirmed,setCancelConfirmed]=React.useState('');
- const source=publication?.kind==='plan'&&publication.status==='published'?publication:null;
+ const source=publication?.kind==='plan'&&publication.status==='published'?publication:null,tooLarge=!!source&&planDeliveryBytes(source.body)>planDeliveryLimit;
  const confirmationKey=source&&recipient?JSON.stringify([source.documentId,source.revision,recipient.recipientId,recipient.linkedAt,recipient.clientName]):'';
  const blocked=!ready||busy||!!uncertainRequest;
  return <section className="panel" aria-label="Entrega de plano nutricional" aria-busy={busy}>
   <h3>Disponibilizar plano ao aluno</h3><p>A publicação é distinta da entrega. O aluno decide se aceita a cópia pessoal. A aceitação e os dados privados não são consultáveis aqui.</p>
   <Status {...props}/>
   {ready&&<>{source?<><p>Publicação selecionada: {source.body.title}, versão {source.revision}.</p><details><summary>Rever publicação exata</summary><PlanPreview body={source.body as PlanBody<FrozenDish>}/></details>
-  {!recipient?<p>Sem conta verificada neste acompanhamento.</p>:<fieldset disabled={blocked}><legend>Aluno associado</legend>
+  {tooLarge?<p role="alert">Este plano é demasiado grande para ser entregue ao aluno. Encurta as notas ou reduz as alternativas, publica uma nova versão e escolhe-a de novo.</p>:!recipient?<p>Sem conta verificada neste acompanhamento.</p>:<fieldset disabled={blocked}><legend>Aluno associado</legend>
    <p><strong>{recipient.clientName}</strong> · vínculo desde {date(recipient.linkedAt)}.</p>
    <p>Uma nova disponibilização substitui entregas anteriores desta publicação, sem apagar cópias pessoais aceites.</p>
    <label><input type="checkbox" checked={!!confirmationKey&&confirmed===confirmationKey} onChange={e=>setConfirmed(e.target.checked?confirmationKey:'')}/> Confirmei o aluno associado e a versão do plano.</label>

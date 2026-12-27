@@ -1,13 +1,13 @@
 {
   "scope": "synthetic-local-student-invite",
   "result": "PASS",
-  "completedAt": "2026-12-27T01:28:10.212Z",
+  "completedAt": "2026-12-27T17:11:42.859Z",
   "apiUrl": "http://127.0.0.1:63321",
   "filesSha256": {
     "scripts/student-invite-local.ts": "e16ac3522d43454f9d2aef5a72769d4974c1111ecdc284dd1045a3e9e7a14167",
     "scripts/student-invite-sources.ts": "cbb120e874c4b982f8ce79c5af29233c0bc4b8f242802fcbc851510eab10ce57",
     "scripts/personal-offers-safety.ts": "f4db4a5c4ea0a8ef55627b085a5f979cc5b2e5b128b904aba26ca396c97ea92c",
-    "scripts/personal-offers-sources.ts": "d544af92987cdbce270102d1ded83c74ee1c6b04c1ff62ec6a9effd63b912ba0",
+    "scripts/personal-offers-sources.ts": "07fec021eb960ea0b88bd495da2ab1ed284a47301ab36a571a4407db0afe2f92",
     "scripts/start-local-validation-wsl.sh": "f080f1bd419c050bcf782d27eaa3f1c6eb6524fde9c2ec6c94ed9890fce944cf",
     "supabase/local-validation/config.toml": "78a714bfe67a2cf62b3746a53a1e59de37981b23ee710fff65ac02c527bfad19",
     "supabase/migrations/20261014180741_student_identity_permissions.sql": "02461ce23aac47ab4a55b83b034f277dd82b680a47f6e716e51bf506a36a50d3",

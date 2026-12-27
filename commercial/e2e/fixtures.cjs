@@ -382,6 +382,7 @@ async function fixture(
       });
     }
     if(path.endsWith('/rpc/aura_student_session_requirement'))return respond({mode:'recent',satisfied:true,sessionExpiresAt:null,reason:'none',maximumDays:null});
+    if(path.endsWith('/rpc/aura_student_plan_source_alert_v1')){const c=request.postDataJSON();return respond({scope:{organizationId:c.p_org,clientId:c.p_client,userId:U},sourceWithdrawn:false});}
     if(path.endsWith('/rpc/aura_student_nutrition_plan_feedback_history')){const c=request.postDataJSON();return respond({scope:{organizationId:c.p_org,clientId:c.p_client,userId:U},entries:[],nextBefore:null});}
     // Deny unimplemented endpoints instead of making accidental cloud requests.
     return respond(

@@ -17,7 +17,7 @@ async function staff(page,{offers=[],plans=true,write=true}={}){
  await rpc('aura_nutrition_offer_staff_list_v1',(r,a)=>{const from=a.p_after?s.offers.findIndex(o=>o.offerId===a.p_after)+1:0,rows=s.offers.slice(from,from+20);return reply(r,{offers:rows,nextCursor:s.offers.length>from+20?rows.at(-1).offerId:null});});
  await rpc('aura_nutrition_offer_request_status_v1',(r,a)=>reply(r,s.receipts.get(a.p_request)||null));
  await rpc('aura_nutrition_offer_create_v1',(r,a)=>{
-  if(s.fail.create==='conflict'){s.fail.create=null;return conflict(r);}
+  if(s.fail.create==='conflict'){s.fail.create=null;return conflict(r);}if(/^(22023|55P03)$/.test(s.fail.create||'')){const code=s.fail.create;s.fail.create=null;return reply(r,{code},400);}
   expect(a).toMatchObject({p_recipient:S,p_linked_at:LINKED,p_document:P,p_revision:2});const offerId=id(8900+s.offers.length);
   s.offers=[row(offerId,a.p_request,Date.now()),...s.offers.map(o=>({...o,cancelled:true}))];s.receipts.set(a.p_request,{offerId,recipientId:S,documentId:P,documentRevision:2});
   return s.fail.create==='lost'?r.abort('failed'):reply(r,{offerId,replayed:false});
@@ -39,12 +39,13 @@ async function student(page,{two=false,revision=0,start=connected,linked=true}={
  const rpc=(name,handler)=>page.route('**/rpc/'+name,r=>{count(name);return s.revoked?denied(r):handler(r,r.request().postDataJSON());});
  await rpc('aura_student_training_plans_v1',r=>reply(r,{planIds:[],hasMore:false}));
  await rpc('aura_student_nutrition_plan_read',(r,a)=>reply(r,a.p_client===C?{scope:{organizationId:A,clientId:C,userId:U},revision:s.revision,status:s.status,recordedAt:s.revision?LINKED:null,sourceLabel:s.revision?'Plano fictício':null,body:s.current}:{scope:{organizationId:a.p_org,clientId:a.p_client,userId:U},revision:0,status:'none',recordedAt:null,sourceLabel:null,body:null}));
+ await rpc('aura_student_plan_source_alert_v1',(r,a)=>s.alert==='broken'?reply(r,{code:'XX000'},500):s.alert==='denied'?denied(r):reply(r,{scope:{organizationId:a.p_org,clientId:a.p_client,userId:U},sourceWithdrawn:s.alert==='withdrawn'&&a.p_client===C&&s.status==='available'}));
  await rpc('aura_nutrition_offer_read_v1',async(r,a)=>{expect(a.p_actor).toBe(U);if(s.broken)return reply(r,{code:'XX000'},500);if(a.p_client!==C)return reply(r,null);const data=s.offer?{offerId:s.offer.offerId,documentId:P,documentRevision:2,sourceHash:HASH,source:body(s.offer.title),personalBody:body(s.offer.title)}:null;if(s.hold)await s.hold;return reply(r,data).catch(()=>{});});
- await rpc('aura_nutrition_offer_accepted_v1',(r,a)=>reply(r,a.p_client===C&&s.accepted?{...s.accepted,isCurrent:s.accepted.acceptedRevision===s.revision&&s.status==='available'}:null));
+ await rpc('aura_nutrition_offer_accepted_v1',(r,a)=>s.noFactor?denied(r):reply(r,a.p_client===C&&s.accepted?{...s.accepted,isCurrent:s.accepted.acceptedRevision===s.revision&&s.status==='available'}:null));
  await rpc('aura_nutrition_offer_decision_status_v1',(r,a)=>reply(r,s.receipts.get(a.p_request)||null));
  await rpc('aura_nutrition_offer_decide_v1',async(r,a)=>{
   if(s.delay)await s.delay;
-  if(s.fail==='never-arrived')return r.abort('failed');if(a.p_expected!==s.revision||a.p_source_hash!==HASH)return conflict(r);
+  if(s.fail==='never-arrived')return r.abort('failed');if(s.fail==='55P03'){s.fail=null;return reply(r,{code:'55P03'},500);}if(a.p_expected!==s.revision||a.p_source_hash!==HASH)return conflict(r);
   s.revision++;s.receipts.set(a.p_request,{offerId:a.p_offer,operation:a.p_operation,expectedRevision:a.p_expected,personalRevision:s.revision});
   if(a.p_operation==='accept'){s.status='available';s.current=body(s.offer.title);s.accepted={offerId:a.p_offer,documentId:P,documentRevision:2,sourceHash:HASH,source:s.current,acceptedRevision:s.revision,sourceAvailable:true,sourceState:'available'};s.offer=null;}else{s.status='withdrawn';s.current=null;}
   return s.fail==='lost'?r.abort('failed'):reply(r,{offerId:a.p_offer,operation:a.p_operation,personalRevision:s.revision,replayed:false});
@@ -192,5 +193,46 @@ test.describe('student decision',()=>{
   await expect(s.offers).toContainText('Plano entregue fictício');s.revision=4;s.status='available';s.current=body('Mudado noutro dispositivo');await s.accept();await expect(s.offers).toContainText('Este pedido não alterou nada.');await expect(s.offers.getByRole('button',{name:'Aceitar plano',exact:true})).toBeDisabled();
   let release;s.hold=new Promise(r=>{release=r;});await s.offers.getByRole('button',{name:'Atualizar entregas'}).click();await select.selectOption({index:2});await s.open();await expect(s.offers).toContainText('Sem novas entregas disponíveis.');release();s.hold=null;await page.waitForTimeout(200);await expect(s.offers).not.toContainText('Plano entregue fictício');
   await select.selectOption({index:1});await s.open();await expect(s.offers).toContainText('Plano entregue fictício');s.revoked=true;await page.getByRole('button',{name:'Verificar sessão',exact:true}).click();await expect(s.offers).toHaveCount(0);await expect(page.getByText('Plano entregue fictício')).toHaveCount(0);
+ });
+});
+test.describe('withdrawn source and refused writes',()=>{
+ test.skip(!on,'Explicit plan delivery build only');
+ const warning=page=>page.getByRole('region',{name:'Aviso sobre o plano alimentar'});
+ test('the warning is beside the plan on the entry page and on every connected area, and never twice',async({page})=>{
+  await page.setViewportSize({width:320,height:900});const s=await student(page,{start:'/aluno',revision:1});await expect(s.plan.getByRole('heading',{name:'Plano pessoal anterior'})).toBeVisible();await expect(warning(page)).toHaveCount(0);
+  s.alert='withdrawn';await page.evaluate(()=>window.dispatchEvent(new Event('focus')));await expect(warning(page).getByRole('alert')).toContainText('Não continues a utilizar esse plano');await expect(s.plan.getByRole('heading',{name:'Plano pessoal anterior'})).toBeVisible();expect(await fits(page)).toBe(true);
+  await s.link.click();await expect(s.offers).toContainText('Plano entregue fictício');await expect(warning(page)).toHaveCount(1);
+  for(const area of ['Hoje','Diário alimentar','Treino']){await s.nav.getByRole('button',{name:area,exact:true}).click();await expect(warning(page).getByRole('alert')).toContainText('o profissional retirou um plano que aceitaste');}
+  await page.getByRole('button',{name:'Verificar sessão',exact:true}).click();await expect(warning(page).getByRole('alert')).toBeVisible();expect(await fits(page)).toBe(true);
+  s.status='withdrawn';s.current=null;await s.nav.getByRole('button',{name:'Hoje',exact:true}).click();await page.getByRole('button',{name:'Verificar sessão',exact:true}).click();await expect(warning(page)).toHaveCount(0);await expect(page.getByRole('article',{name:'Plano alimentar de consulta'})).toContainText('Este plano foi retirado.');
+ });
+ test('a failed check is said and recovers; without access, or without a session, there is no warning',async({page})=>{
+  const s=await student(page,{start:'/aluno',revision:1}),focus=()=>page.evaluate(()=>window.dispatchEvent(new Event('focus')));await expect(s.link).toBeVisible();
+  s.alert='broken';await focus();await expect(warning(page)).toContainText('Não foi possível confirmar se o profissional retirou o teu plano.');await expect(warning(page).getByRole('alert')).toHaveCount(0);
+  s.alert='withdrawn';await focus();await expect(warning(page).getByRole('alert')).toBeVisible();
+  // Neither a failed check nor a failed list of links weakens a withdrawal already known.
+  s.alert='broken';const before=s.calls.aura_student_plan_source_alert_v1;await focus();await expect.poll(()=>s.calls.aura_student_plan_source_alert_v1).toBeGreaterThan(before);await page.waitForLoadState('networkidle');await expect(warning(page).getByRole('alert')).toBeVisible();
+  s.linkFault=true;await focus();await expect(s.link).toHaveCount(0);await expect(warning(page).getByRole('alert')).toBeVisible();s.linkFault=false;s.alert='denied';await focus();await expect(warning(page)).toHaveCount(0);
+  s.alert='withdrawn';await focus();await expect(warning(page).getByRole('alert')).toBeVisible();await page.getByRole('button',{name:'Terminar sessão',exact:true}).click();await expect(warning(page)).toHaveCount(0);
+ });
+ test('a write the database undid gives its reason and can be tried again; nothing stays uncertain',async({page})=>{
+  const s=await staff(page);await s.plans();await s.choose();await expect(s.panel).toContainText('Aluno Fictício A');
+  for(const [code,text] of [['22023','O pedido foi recusado e nada foi gravado.'],['55P03','Podes tentar de novo.']]){s.fail.create=code;await s.offer();await expect(s.panel).toContainText(text);await expect(s.panel.getByRole('alert')).toHaveCount(0);await expect(page.getByRole('button',{name:'Água',exact:true})).toBeEnabled();}
+  await s.offer();await expect(s.panel).toContainText('Versão disponibilizada.');expect(s.calls.aura_nutrition_offer_create_v1).toBe(3);
+ });
+ test('the student is told the service was busy, for a decision and for an own adjustment, and keeps the draft',async({page})=>{
+  const s=await student(page,{revision:1});await s.open();s.fail='55P03';await s.accept();await expect(s.offers).toContainText('O serviço estava ocupado e nada foi gravado.');await expect(s.offers.getByRole('alert')).toHaveCount(0);
+  await page.route('**/rpc/aura_student_nutrition_plan_change',r=>reply(r,{code:'55P03'},500));const feedback=s.plan.getByLabel('O meu feedback');await feedback.fill('Texto fictício');await s.plan.getByRole('button',{name:'Guardar feedback privado'}).click();
+  await expect(s.plan).toContainText('O teu rascunho foi preservado.');await expect(s.plan).not.toContainText('Resultado por confirmar');await expect(feedback).toHaveValue('Texto fictício');
+ });
+ test('the plan area warns even when the deliveries panel is refused or has no reference, and only once',async({page})=>{
+  const s=await student(page,{revision:1}),check=()=>page.getByRole('button',{name:'Verificar sessão',exact:true}).click(),shown=s.plan.getByRole('heading',{name:'Plano pessoal anterior'});s.alert='withdrawn';
+  s.noFactor=true;await s.open();await expect(s.offers).toContainText('Sem acesso a estes registos.');await expect(shown).toBeVisible();await expect(warning(page).getByRole('alert')).toContainText('Não continues a utilizar esse plano');
+  s.noFactor=false;await check();await expect(s.offers).toContainText('Plano entregue fictício');await expect(shown).toBeVisible();await expect(warning(page).getByRole('alert')).toBeVisible();
+  s.accepted={offerId:id(8900),documentId:P,documentRevision:1,sourceHash:HASH,source:s.current,acceptedRevision:1,sourceAvailable:false,sourceState:'withdrawn'};await check();await expect(s.offers).toContainText('Atenção: o profissional retirou a publicação original.');await expect(warning(page)).toHaveCount(0);
+  s.alert='quiet';await s.accept();await expect(s.offers).toContainText('É agora a versão 2');await expect(warning(page)).toHaveCount(0);
+ });
+ test('when the links cannot be read at all, the entry page says that the plan could not be confirmed',async({page})=>{
+  const s=await student(page,{start:'/aluno',linked:false});await page.waitForLoadState('networkidle');await expect(warning(page)).toHaveCount(0);s.linkFault=true;await page.evaluate(()=>window.dispatchEvent(new Event('focus')));await expect(warning(page)).toContainText('Não foi possível confirmar se o profissional retirou o teu plano.');await expect(s.link).toHaveCount(0);
  });
 });
