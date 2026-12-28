@@ -1,12 +1,12 @@
 {
  "scope": "synthetic-local-delivery-upgrade",
  "status": "PASS",
- "completedAt": "2026-12-28T10:01:13.956Z",
+ "completedAt": "2026-12-28T17:51:06.169Z",
  "target": "http://127.0.0.1:64321",
- "packageSha256": "0e62afe2e92d176e603c442deec19833c739bff58c6dc71fa234a7fd4efd1731",
+ "packageSha256": "b6ea34c6efe394337bc02acf7b3b92253fc4b6797c57c53e463928f27205770d",
  "startingMigrations": 17,
  "tables": 29,
- "installSeconds": 0.6,
+ "installSeconds": 0.8,
  "checks": [
   "a backup of the populated local database with 17 migrations is restored in a separate stack: 29 tables with identical records, 118 synthetic accounts, 40 pupils, and the recognised structure",
   "an error at five different points, from the first source to the final check, leaves structure, records and the open session exactly as they were",
@@ -19,9 +19,9 @@
   "the source database was only read"
  ],
  "files": {
-  "scripts/delivery-upgrade-local.ts": "ddf624b4b7e6bd957f0c47c156b72bad0e34011b4612f1c61ff0c77dc0d102c2",
-  "scripts/delivery-package.ts": "a50334ee6782074688340c8e8a0659cbbf0594012801d21fcfbee9ea52d6b1e0",
-  "scripts/delivery-fingerprint.ts": "c23a7e9edf32bbf7b749084e99259a8f4a98f533c064d96f1deb42b2bf5f7f53",
+  "scripts/delivery-upgrade-local.ts": "1718727b409fa00a0c26d485e050a0d263edc85f47ef7683ee4eceb34249fcea",
+  "scripts/delivery-package.ts": "74834e9b123de69ebcf851c6f4a2bcd3c97a6918f30988e2c4bc53a56fdd4f40",
+  "scripts/delivery-fingerprint.ts": "75d744e620de5753c20356be7af59a12987216bd5bc8509bda95999c12c67ad9",
   "scripts/migration-bundle.ts": "13e28609a2d2c5999916dae673292b728696382c5fb389935f652375d8feba98",
   "scripts/personal-offers-sources.ts": "07fec021eb960ea0b88bd495da2ab1ed284a47301ab36a571a4407db0afe2f92",
   "scripts/start-delivery-upgrade-wsl.sh": "510b9492a8f79555cd2ab1a7c13e4d3a2b74beb0148d7e7064d2f27ec944560d",

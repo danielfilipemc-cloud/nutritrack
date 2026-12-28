@@ -56,7 +56,8 @@ export async function deliveryPackage(){
 -- Run: psql -X -v ON_ERROR_STOP=1 -f install.sql  (as the postgres role, with the application stopped).
 -- Take and restore a backup first. Confirm the project by hand: SQL cannot tell one project from another.
 -- Success: no error AND the final row, with ${sources.length} sources and the time of this run. If the connection drops, repeat only the last query.
--- Not compared, check by hand: the definition of auth.uid(), event triggers, service_role rights, other schemas and roles.
+-- Not compared, check by hand: the definition of auth.uid(), event triggers, service_role rights, other schemas and roles,
+-- CREATE on schema public for other roles, and any right of roles named supabase_*.
 rollback;
 do $aura_package$ begin execute $aura_body$
 set local lock_timeout='5s';
@@ -94,6 +95,7 @@ begin
   union all select 'memberships of '||r.rolname from pg_auth_members m join pg_roles r on r.oid=m.member where r.rolname in ('anon','authenticated')
   union all select 'trigger on '||tgrelid::regclass::text from pg_trigger where not tgisinternal and tgrelid in (to_regclass('auth.users'),to_regclass('auth.sessions'),to_regclass('auth.mfa_factors'))
   union all select 'view outside the application: '||v.oid::regclass::text from pg_rewrite w join pg_class v on v.oid=w.ev_class join pg_depend d on d.classid='pg_rewrite'::regclass and d.objid=w.oid and d.refclassid='pg_class'::regclass join pg_class t on t.oid=d.refobjid where v.relkind in ('v','m') and v.relnamespace not in ('public'::regnamespace,'app_private'::regnamespace) and t.relnamespace in ('public'::regnamespace,'app_private'::regnamespace) and not exists(select 1 from pg_depend e where e.deptype='e' and (e.classid='pg_class'::regclass and e.objid in (v.oid,t.oid)))
+  union all select 'inheritance between '||i.inhrelid::regclass::text||' and '||i.inhparent::regclass::text from pg_inherits i join pg_class c on c.oid in (i.inhrelid,i.inhparent) where c.relkind in ('r','p','f') and c.relnamespace in ('public'::regnamespace,'app_private'::regnamespace)
   union all select 'rights of '||g.rolname from (select c.relacl acl,c.oid,'pg_class'::regclass class from pg_class c where c.relnamespace in ('public'::regnamespace,'app_private'::regnamespace) union all select a.attacl,a.attrelid,'pg_class'::regclass from pg_attribute a join pg_class c on c.oid=a.attrelid where c.relnamespace in ('public'::regnamespace,'app_private'::regnamespace) union all select p.proacl,p.oid,'pg_proc'::regclass from pg_proc p where p.pronamespace in ('public'::regnamespace,'app_private'::regnamespace) union all select n.nspacl,n.oid,'pg_namespace'::regclass from pg_namespace n where n.nspname='app_private') o cross join lateral aclexplode(o.acl) x join pg_roles g on g.oid=x.grantee where g.rolname not in (current_user,'postgres','anon','authenticated','service_role') and g.rolname not like 'supabase\\_%' and not exists(select 1 from pg_depend e where e.deptype='e' and e.classid=o.class and e.objid=o.oid)) p;
  if exposure is not null then raise exception 'AURA package refused: unexpected access: %. Nothing was changed.',left(exposure,300);end if;
  perform set_config('aura.delivery_base',applied::text,true);
@@ -117,6 +119,8 @@ drop function pg_temp.aura_difference(jsonb,jsonb);
 drop function pg_temp.aura_fingerprint();
 notify pgrst,'reload schema';
 $aura_body$;end;$aura_package$;
+-- Keeps the installation in tools that do not save by themselves; elsewhere it only gives a harmless warning.
+commit;
 select 'installed' as result,starting_migrations,jsonb_array_length(sources) as sources,installed_at from app_private.aura_delivery_installation;
 `;
  assert.equal(sql.split('$aura_body$').length,3);assert.equal(sql.split('$aura_package$').length,3);

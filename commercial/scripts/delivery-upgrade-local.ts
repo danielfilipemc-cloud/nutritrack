@@ -62,7 +62,7 @@ async function main(){
  pass('the same happens when the tool ignores the error and keeps sending the rest of the file');
  const cut=await file(inject(mark(14),'select pg_terminate_backend(pg_backend_pid());\n'));assert.equal(cut.ok,false);await untouched();
  pass('losing the connection half way installs nothing');
- // First the ledger, before any change; then a pupil record being edited, which stops the package after it has already created objects.
+ // First the ledger, before any change; then a pupil record being edited, which the package needs to lock later on.
  for(const [hold,seen] of [['lock table app_private.aura_migrations in access exclusive mode','AccessExclusiveLock'],["update public.clients set full_name=full_name where id='"+pupil+"'",'RowExclusiveLock']] as const){
   const relation=seen==='RowExclusiveLock'?'public.clients':'app_private.aura_migrations',holder=file(`begin;${hold};select pg_sleep(9);rollback;`);
   for(let i=0;;i++){await new Promise(r=>setTimeout(r,100));if(sql(`select count(*) from pg_locks where relation='${relation}'::regclass and mode='${seen}' and granted`)==='1')break;assert.ok(i<40,'Lock synchronization failed');}

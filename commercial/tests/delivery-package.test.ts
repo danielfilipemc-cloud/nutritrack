@@ -77,6 +77,9 @@ test('delivery package refuses anything it does not recognise and names what dif
   ['create role helper;alter schema app_private owner to helper',/unexpected access: .*schema owner app_private/],
   ['create function auth.leftover() returns trigger language plpgsql as $$begin return new;end$$;create trigger leftover before insert on auth.users for each row execute function auth.leftover()',/unexpected access: trigger on auth.users/],
   ['create schema other;create view other.leftover as select * from public.clients',/unexpected access: view outside the application: other.leftover/],
+  ['create schema other;create table other.parent(id uuid not null,full_name text not null);alter table public.clients inherit other.parent;grant usage on schema other to anon;grant select on other.parent to anon',/unexpected access: inheritance between clients and other.parent/],
+  ['create schema other;create table other.child() inherits(public.clients)',/unexpected access: inheritance between other.child and clients/],
+  ['grant maintain on public.clients to anon',/reviewed one in: rights/],
   ['create role someone_else;alter table public.clients owner to someone_else',/belong to another role: .*clients/],
   ['create table app_private.aura_delivery_installation(id integer)',/already installed, or its record exists/],
   ['drop table auth.sessions',/authentication tables missing/],
@@ -88,6 +91,15 @@ test('delivery package refuses anything it does not recognise and names what dif
    const copy=await PGlite.create({loadDataDir:await db.dumpDataDir('none')});
    try{const changed=await copy.exec(change);if(/^(update|delete|insert)/.test(change))assert.equal(changed[0].affectedRows,1,change);if(/drop table auth|drop table app/.test(change)){await assert.rejects(copy.exec(sql),reason,change);await settled(copy);}else await refused(copy,sql,reason);}finally{await copy.close();}
   }
+ }finally{await db.close();}
+});
+test('a tool that opens a transaction before every statement and never saves still keeps a successful installation',async()=>{
+ const {sql,manifest}=await built,db=await populated(seventeen),start=sql.indexOf('do $aura_package$'),end=sql.indexOf('$aura_package$;',start)+'$aura_package$;'.length,rest=sql.slice(end).replace(/^--.*$/gm,'').trim();
+ assert.match(sql.slice(0,start).replace(/^--.*$/gm,'').trim(),/^rollback;$/);assert.match(rest,/^commit;\s*select 'installed'[^;]*;$/);
+ try{
+  await db.exec('begin');await db.exec('rollback');await db.exec('begin');await db.exec(sql.slice(start,end));await db.exec('commit');
+  await db.exec('begin');await db.exec(rest.slice('commit;'.length));await db.exec('rollback');
+  assert.equal((await db.query('select 1 from app_private.aura_delivery_installation')).rows.length,1);assert.deepEqual(await readFingerprint(db),manifest.startingPoints[0].final);
  }finally{await db.close();}
 });
 test('a failure at any step of the delivery package leaves the database exactly as it was, and it installs afterwards',async()=>{
