@@ -31,7 +31,7 @@
     "components/NutritionPlanEditor.tsx": "f24b64de4739d2dc5322702f72118d6e9ce1de11918cde2650a6b3c7b043d1c6",
     "components/NutritionFoodEditor.tsx": "9f6e966b0e75a6b747d1e61b5d5fa92092505d1f344a2abe2711a849127865f3",
     "lib/nutrition-contract.ts": "b3a10ad05381b24f56c699e19b6fd6156bcde70f7d308f1fe95657a2ec82e809",
-    "lib/nutrition-persistence.ts": "b29802fc788573160d371fca39282ace38b3ee9599f7f187ecffe50a557a6f6b",
+    "lib/nutrition-persistence.ts": "4bdd115c11f8d9710d8f7ddbdfb311124e61b4922c89c405e3894abfa0befe79",
     "lib/nutrition-plan-editor.ts": "4429791608b6851a0720af92a01963d2772fd205ec6bd4a7cfad6519fdf23220",
     "lib/nutrition-editor.ts": "f60605408fb4b96348dea3f582dd35cf1c132fbd0cc1cb8589b06829cb5bdfae",
     "lib/nutrition-document-command.ts": "ea5e28ea4e12635352bdd5ab54cda8902f1564bf7ca76da833dcc9295ca84516",

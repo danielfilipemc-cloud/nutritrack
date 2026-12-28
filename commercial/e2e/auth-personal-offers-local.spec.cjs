@@ -1,6 +1,6 @@
 const {test,expect}=require('@playwright/test');const fs=require('node:fs');const path=require('node:path');const {createHmac,randomUUID}=require('node:crypto');
 test.use({trace:'off',screenshot:'off',video:'off'});
-const api='http://127.0.0.1:63321';
+const api='http://127.0.0.1:63321',on=process.env.NEXT_PUBLIC_AURA_PLAN_OFFERS==='1';
 function totp(secret){const alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZ234567',bits=[...secret.replace(/=+$/,'')].map(c=>alphabet.indexOf(c).toString(2).padStart(5,'0')).join(''),bytes=[];for(let i=0;i+8<=bits.length;i+=8)bytes.push(parseInt(bits.slice(i,i+8),2));const counter=Buffer.alloc(8);counter.writeBigUInt64BE(BigInt(Math.floor(Date.now()/30000)));const d=createHmac('sha1',Buffer.from(bytes)).update(counter).digest(),offset=d[d.length-1]&15;return String((d.readUInt32BE(offset)&0x7fffffff)%1000000).padStart(6,'0');}
 function load(baseURL){
  expect(baseURL).toBe('http://127.0.0.1:3187');
@@ -25,6 +25,7 @@ async function signIn(context,baseURL,account){
 }
 // The simple student page has no delivery buttons: decisions here use the API with the page's own real session.
 test('student page shows nothing before consent, the complete accepted plan, then the withdrawn state',async({browser,baseURL})=>{
+ test.skip(!on,'Delivery on only');
  const fixture=load(baseURL),{account}=fixture,context=await browser.newContext({viewport:{width:1440,height:1000},acceptDownloads:true});
  try{
   const page=await signIn(context,baseURL,account);
@@ -60,6 +61,7 @@ test('student page shows nothing before consent, the complete accepted plan, the
 });
 // Runs after the journey above with the same account: the personal plan is at version 2, withdrawn.
 test('professional and student use the delivery buttons; a lost answer is recovered by its receipt; revocation clears the page',async({browser,baseURL})=>{
+ test.skip(!on,'Delivery on only');
  const fixture=load(baseURL),{account,coach}=fixture,title=fixture.expected.title,staffContext=await browser.newContext({viewport:{width:1440,height:1000}}),studentContext=await browser.newContext({viewport:{width:390,height:844}});
  try{
   const [staff,student]=await Promise.all([signIn(staffContext,baseURL,coach),signIn(studentContext,baseURL,account)]);
@@ -94,4 +96,19 @@ test('professional and student use the delivery buttons; a lost answer is recove
   await student.getByRole('button',{name:'Verificar sessão',exact:true}).click();await expect(student.getByText('Não tens um acompanhamento ativo nesta conta.',{exact:true})).toBeVisible();await expect(offers).toHaveCount(0);await expect(student.getByText(title)).toHaveCount(0);
   await refresh();await expect(panel).toContainText('Sem conta verificada neste acompanhamento.');await expect(panel.getByRole('button',{name:'Disponibilizar versão',exact:true})).toHaveCount(0);
  }finally{await staffContext.close();await studentContext.close();}
+});
+// The brake is installed and the pages were rebuilt with delivery off; the accepted plan has a recipe and was withdrawn by the professional.
+test('with delivery off the accepted plan and the warning stay, and nothing of the delivery appears',async({browser,baseURL})=>{
+ test.skip(on,'Delivery off only');
+ const {account,expected}=load(baseURL),context=await browser.newContext({viewport:{width:390,height:844}});
+ try{
+  const page=await signIn(context,baseURL,account),requests=[];page.on('request',r=>{if(r.url().includes('/rpc/aura_nutrition_offer_'))requests.push(r.url());});
+  const plan=page.getByRole('region',{name:'O meu plano alimentar'}),warning=page.getByRole('region',{name:'Aviso sobre o plano alimentar'}),dish=expected.meals[1].primary;
+  const complete=async()=>{await expect(plan.getByRole('heading',{name:expected.title,exact:true})).toBeVisible();const meal=plan.locator('article.aura-personal-plan-meal').filter({has:page.getByRole('heading',{name:dish.snapshot.title,exact:true})});await expect(meal.getByText('Receita congelada · versão '+dish.revision,{exact:true})).toBeVisible();await expect(meal.getByRole('listitem')).toHaveCount(dish.snapshot.items.length);};
+  await page.goto('/aluno');await complete();await expect(warning.getByRole('alert')).toContainText('Não continues a utilizar esse plano');await expect(page.getByRole('link',{name:'Ver planos enviados pelo profissional',exact:true})).toHaveCount(0);
+  await page.goto('/aluno/acompanhamento/conectado');const nav=page.getByRole('navigation',{name:'Módulos do acompanhamento'});
+  for(const area of ['Hoje','Diário alimentar','Plano alimentar']){await nav.getByRole('button',{name:area,exact:true}).click();await expect(warning.getByRole('alert')).toBeVisible();}
+  await complete();await expect(warning).toHaveCount(1);await expect(page.getByRole('region',{name:'Planos disponibilizados'})).toHaveCount(0);expect(requests).toEqual([]);
+  const wait=page.waitForEvent('download');await plan.getByRole('button',{name:'Exportar plano e versões'}).click();const saved=JSON.parse(fs.readFileSync(await(await wait).path(),'utf8'));expect(saved.versions.map(v=>v.body)).toEqual([expected]);
+ }finally{await context.close();}
 });

@@ -146,8 +146,9 @@ function ConnectedModules({context,onGuardChange,authorized,revalidation}:{conte
  return <>
   <StudentModuleNavigation tabs={tabs} area={area} onNavigate={navigate}/>
   <p role="status">{message}</p>
-  {/* One instance for every area. The deliveries panel needs a recent code and the current link; the plan does not. */}
-  {offersEnabled&&<PlanSourceAlert scopes={[scope]} userId={userId} version={revalidation+':'+planReads+':'+(area==='plan')} decisions={decisions} enabled={authorized} covered={covered} hint={area==='plan'?'':'Abre Plano alimentar para o rever.'}/>}
+  {/* One instance for every area. The deliveries panel needs a recent code and the current link; the plan does not.
+   Shown wherever the plan is used, also for shopping alone and with delivery off. */}
+  {(planEnabled||shoppingEnabled)&&<PlanSourceAlert scopes={[scope]} userId={userId} version={revalidation+':'+planReads+':'+(area==='plan')} decisions={decisions} enabled={authorized} covered={covered} hint={area==='plan'||!planEnabled?'':'Abre Plano alimentar para o rever.'}/>}
   {showPlans&&<>{loading?<p>A consultar planos disponibilizados…</p>:plans?<>
    {plans.planIds.length===0?<p>Sem planos disponibilizados ou histórico de treino nesta conta.</p>:<label>Plano de treino<select value={planId??''} onChange={e=>{if(permit()){notify(clean());setPlanId(e.target.value||null);setMessage('');}}}><option value="">Selecionar plano</option>{plans.planIds.map((id,i)=><option value={id} key={id}>Plano {i+1}</option>)}</select></label>}
    {plans.hasMore&&<p>Primeiros 25 planos; poderão existir outros.</p>}

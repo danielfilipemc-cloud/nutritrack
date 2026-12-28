@@ -130,7 +130,7 @@ test('a write the database says it undid is not reported as uncertain; unknown c
  let code='';const client:NutritionRpcClient={rpc(){return {abortSignal:async()=>({data:null,error:{code}})};}};
  const staff=createNutritionPlanOfferPort(client,actor,'staff'),student=createNutritionPlanOfferPort(client,scope,'student'),changes=createPersonalPlanChanges(client,scope);
  const writes=[()=>staff.offer({recipientId:scope.userId,linkedAt:'2026-01-01T00:00:00Z',documentId,documentRevision:2,requestId}),()=>staff.cancel(offerId),()=>student.decide(decision),()=>changes.save({contractVersion:1,requestId,expectedRevision:1,operation:'feedback',body:null,comment:'Synthetic feedback'})];
- for(const [c,expected] of [['22023','refused'],['23514','refused'],['55P03','busy'],['XX000','uncertain'],['','uncertain'],['57014','uncertain']]){code=c;for(const w of writes)await assert.rejects(w(),kind(expected),c);}
+ for(const [c,expected] of [['22023','refused'],['23514','refused'],['55P03','busy'],['PT503','paused'],['XX000','uncertain'],['','uncertain'],['57014','uncertain']]){code=c;for(const w of writes)await assert.rejects(w(),kind(expected),c);}
  code='55P03';await assert.rejects(student.pending(),kind('unavailable'));
 });
 test('the withdrawn source warning is bound to its scope and never read as safe when it fails',async()=>{

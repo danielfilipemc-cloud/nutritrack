@@ -2,11 +2,11 @@
 import {useEffect,useState} from 'react';
 import {usePathname} from 'next/navigation';
 import {db} from '../lib/supabase';
-import {planAreaHash} from '../lib/student-plan-offers';
+import {planAreaHash,studentPlanOffersEnabled} from '../lib/student-plan-offers';
 import PlanSourceAlert from './PlanSourceAlert';
 type Scope={organizationId:string;clientId:string};
-/** Link from the student's entry page to the deliveries, and the warning about a withdrawn plan,
- * because that page also shows the plan. The link does not say whether a delivery is waiting. */
+/** The warning about a withdrawn plan on the student's entry page, because that page also shows the plan, and
+ * the link to the deliveries. With delivery off only the warning remains. The link does not say whether a delivery is waiting. */
 export default function StudentOffersEntry(){
  const entry=usePathname()==='/aluno',[userId,setUserId]=useState<string|null>(null),[linked,setLinked]=useState<{userId:string;scopes:Scope[];failed:boolean}|null>(null),[attempt,setAttempt]=useState(0);
  useEffect(()=>{
@@ -24,5 +24,5 @@ export default function StudentOffersEntry(){
   return()=>{valid=false;};
  },[entry,userId,attempt]);
  if(!entry||!userId||linked?.userId!==userId)return null;
- return <><PlanSourceAlert scopes={linked.scopes} userId={userId} version={attempt} unverified={linked.failed} hint={linked.failed?'':'Abre a ligação abaixo para o rever.'} className="shell"/>{!linked.failed&&<nav className="shell" aria-label="Planos do profissional" style={{paddingBottom:0}}><a className="outline link" href={'/aluno/acompanhamento/conectado'+planAreaHash}>Ver planos enviados pelo profissional</a></nav>}</>;
+ return <><PlanSourceAlert scopes={linked.scopes} userId={userId} version={attempt} unverified={linked.failed} hint={linked.failed||!studentPlanOffersEnabled?'':'Abre a ligação abaixo para o rever.'} className="shell"/>{studentPlanOffersEnabled&&!linked.failed&&<nav className="shell" aria-label="Planos do profissional" style={{paddingBottom:0}}><a className="outline link" href={'/aluno/acompanhamento/conectado'+planAreaHash}>Ver planos enviados pelo profissional</a></nav>}</>;
 }
