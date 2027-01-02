@@ -13,6 +13,11 @@ test('only one exact selected option copied; edits do not mutate plan or turn mi
  d[0].grams='40';assert.equal(foodItems(d)[0].quantity.amount,40);assert.deepEqual(s,before);
  assert.equal(planChoiceDraft(s,scope,{...choice,alternativeId:null})[0].grams,'150');
 });
+test('a frozen recipe is copied by its ingredients, as a main dish and as an alternative',()=>{
+ const s=state() as any,snapshot=recipeBody(),dish={source:'recipe',recipeId:id(8700),revision:2,snapshot};s.body.meals[0].primary=dish;s.body.meals[0].alternatives[0].dish=dish;const before=structuredClone(s);
+ for(const option of [null,alternativeId]){const d=planChoiceDraft(s,scope,{revision:1,mealId,alternativeId:option});assert.deepEqual(d.map(x=>[x.label,Number(x.grams)]),snapshot.items.map(i=>[i.label,i.quantity.amount]));}
+ assert.deepEqual(s,before);
+});
 test('wrong revision, scope, removed option, unavailable and implausible plan fail closed',()=>{
  const s=state(),c={revision:1,mealId,alternativeId};
  for(const [raw,choice] of [[{...s,revision:2},c],[{...s,scope:{...scope,userId:id(8)}},c],[s,{...c,mealId:id(999)}],[s,{...c,alternativeId:id(999)}],[{...s,status:'withdrawn',body:null},c]] as const)assert.throws(()=>planChoiceDraft(raw,scope,choice));

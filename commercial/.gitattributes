@@ -1,2 +1,4 @@
 supabase/migrations/*.sql text eol=lf
 *.sh text eol=lf
+supabase/review/*.sql text eol=lf
+supabase/prepared/*.sql text eol=lf

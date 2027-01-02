@@ -22,3 +22,16 @@ test('Local diagnostics aggregate completed calls and provider errors without sh
  await context.setOffline(false);await expect(d.getByText('O navegador indica ligação;', {exact:false})).toBeVisible();
  await d.getByRole('button',{name:'Reiniciar medição'}).click();await expect(d.locator('summary')).toContainText('0 operações');
 });
+
+test('Public demo stays disconnected even in the diagnostics-enabled build and with a synthetic session',async({page})=>{
+ test.skip(!enabled,'Explicit diagnostic fixture build only');
+ const requests=[];
+ await page.route('**/*',r=>{if(new URL(r.request().url()).origin==='http://127.0.0.1:3187')return r.continue();requests.push(new URL(r.request().url()).origin);return r.abort();});
+ await page.addInitScript(()=>{localStorage.setItem('sb-aura-test-auth-token',JSON.stringify({access_token:'synthetic-session-only',refresh_token:'synthetic-refresh-only',expires_at:Math.floor(Date.now()/1000)+3600,user:{id:'00000000-0000-0000-0000-000000000001'}}));});
+ await page.goto('/demo/experiencia');
+ await expect(page.getByRole('complementary',{name:'Diagnóstico local'})).toHaveCount(0);
+ await expect(page.locator('main')).toBeVisible();
+ expect(requests).toEqual([]);
+ const persisted=await page.evaluate(()=>localStorage.getItem('sb-aura-test-auth-token'));
+ expect(JSON.parse(persisted).access_token).toBe('synthetic-session-only');
+});

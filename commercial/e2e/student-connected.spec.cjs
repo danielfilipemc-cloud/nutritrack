@@ -17,6 +17,8 @@ test('connected modules reuse scoped ports and preserve uncertain Recovery comma
  await page.route('**/rpc/aura_student_session_requirement',r=>reply(r,allowed?good:{...good,satisfied:false,reason:'mfa-required'}));
  await page.route('**/rpc/aura_student_*_v1',async r=>{
   const name=new URL(r.request().url()).pathname.split('/').at(-1),a=r.request().postDataJSON();rpcCalls.push(name);
+  // Always about the caller, like the plan read itself: it takes no expected account and answers with the scope.
+  if(name==='aura_student_plan_source_alert_v1'){expect(a).toEqual({p_org:A,p_client:C});return reply(r,{scope:{organizationId:A,clientId:C,userId:U},sourceWithdrawn:false});}
   expect(a.p_org).toBe(A);expect(a.p_client).toBe(C);expect(a.p_expected_user).toBe(U);
   if(name==='aura_student_training_plans_v1')return reply(r,{planIds:[planId],hasMore:false});
   if(name==='aura_student_training_read_v1'){expect(a.p_plan).toBe(planId);return reply(r,{active:{publicationRevision:2,plan},executions:[],hasMore:false});}

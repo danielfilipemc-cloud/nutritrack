@@ -1,5 +1,7 @@
 import {discoverStudentOverviewScopes,requireStudentOverviewSession,studentScopeKey,type StudentOverviewPort,type StudentScope} from './authenticated-student-overview';
 export type ConnectedGuard={dirty:boolean;pending:boolean};
+/** Sections shown together: unsaved or unconfirmed work in any of them counts. */
+export const combineGuards=(...guards:ConnectedGuard[]):ConnectedGuard=>({dirty:guards.some(g=>g.dirty),pending:guards.some(g=>g.pending)});
 /** Only voluntary navigation can be blocked. Sign-out/account changes cannot
  * keep a former account's screen open, even when a write result is unknown. */
 export function connectedNavigation(guard:ConnectedGuard){

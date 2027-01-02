@@ -1,0 +1,37 @@
+{
+ "scope": "synthetic-local-delivery-upgrade",
+ "status": "PASS",
+ "completedAt": "2026-12-28T17:51:06.169Z",
+ "target": "http://127.0.0.1:64321",
+ "packageSha256": "b6ea34c6efe394337bc02acf7b3b92253fc4b6797c57c53e463928f27205770d",
+ "startingMigrations": 17,
+ "tables": 29,
+ "installSeconds": 0.8,
+ "checks": [
+  "a backup of the populated local database with 17 migrations is restored in a separate stack: 29 tables with identical records, 118 synthetic accounts, 40 pupils, and the recognised structure",
+  "an error at five different points, from the first source to the final check, leaves structure, records and the open session exactly as they were",
+  "the same happens when the tool ignores the error and keeps sending the rest of the file",
+  "losing the connection half way installs nothing",
+  "a locked ledger, or a pupil record being edited by someone else, makes the package give up after five seconds of waiting without installing",
+  "two simultaneous installations end with exactly one: the 2 missing migrations and 28 sources, the reviewed structure and every earlier record unchanged in 28 tables",
+  "running it again changes nothing",
+  "the session opened before the installation keeps working and sees the same data, the API finds the new functions without a restart, and visitors without a session are refused",
+  "the source database was only read"
+ ],
+ "files": {
+  "scripts/delivery-upgrade-local.ts": "1718727b409fa00a0c26d485e050a0d263edc85f47ef7683ee4eceb34249fcea",
+  "scripts/delivery-package.ts": "74834e9b123de69ebcf851c6f4a2bcd3c97a6918f30988e2c4bc53a56fdd4f40",
+  "scripts/delivery-fingerprint.ts": "75d744e620de5753c20356be7af59a12987216bd5bc8509bda95999c12c67ad9",
+  "scripts/migration-bundle.ts": "13e28609a2d2c5999916dae673292b728696382c5fb389935f652375d8feba98",
+  "scripts/personal-offers-sources.ts": "07fec021eb960ea0b88bd495da2ab1ed284a47301ab36a571a4407db0afe2f92",
+  "scripts/start-delivery-upgrade-wsl.sh": "510b9492a8f79555cd2ab1a7c13e4d3a2b74beb0148d7e7064d2f27ec944560d",
+  "supabase/local-validation/config.toml": "78a714bfe67a2cf62b3746a53a1e59de37981b23ee710fff65ac02c527bfad19"
+ },
+ "limits": [
+  "local PostgreSQL 17 stack, not the cloud project",
+  "synthetic records only",
+  "a starting point of 19 migrations is only tested in memory",
+  "the default grants of a new project are removed before restoring",
+  "auth.uid(), event triggers, service role rights and other schemas are not compared"
+ ]
+}

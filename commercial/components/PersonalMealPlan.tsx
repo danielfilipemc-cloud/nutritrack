@@ -41,6 +41,7 @@ export default function PersonalMealPlan({org,clientId,userId,active,onDirtyChan
     const portions=foods(dish),macros=nutritionTotals(portions.map(({composition,quantity})=>({composition,quantity}))).nutrients;
     return <article className="aura-personal-plan-meal" key={meal.id}><header><span className="aura-personal-plan-number" aria-hidden="true">{String(index+1).padStart(2,'0')}</span><div><h3>{meal.label}</h3>{meal.time&&<p>{meal.time}</p>}</div><strong>≈ {format(macros.calories)} kcal</strong></header>
      {meal.alternatives.length>0&&<label>Opção para {meal.label.toLocaleLowerCase('pt-PT')}<select value={choices[meal.id]||''} onChange={e=>setChoices(old=>({...old,[meal.id]:e.target.value}))}><option value="">Opção principal</option>{meal.alternatives.map(a=><option key={a.id} value={a.id}>{a.label}</option>)}</select></label>}
+     {dish.source==='recipe'&&<div><h4>{dish.snapshot.title}</h4>{dish.snapshot.notes&&<p>{dish.snapshot.notes}</p>}<p>Receita congelada · versão {dish.revision}</p></div>}
      <ul>{portions.map((food,i)=><li key={i}><span>{food.label}</span><strong>{format(food.quantity.amount)} g</strong></li>)}</ul>
      <p>Proteína {format(macros.protein)} g · hidratos {format(macros.carbs)} g · gordura {format(macros.fat)} g</p>
     </article>;

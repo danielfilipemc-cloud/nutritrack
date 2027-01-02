@@ -9,7 +9,7 @@
     "postbuild": "tsx scripts/infrastructure-check.ts --postbuild",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test tests/*.test.ts",
+    "test": "tsx --test --test-concurrency=4 tests/*.test.ts",
     "check": "npm run lint && npm run test && npm run typecheck && npm run build",
     "db:bundle": "tsx scripts/migration-bundle.ts --write",
     "cloud:check": "tsx scripts/cloud-check.ts",

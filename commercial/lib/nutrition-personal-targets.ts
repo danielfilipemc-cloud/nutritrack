@@ -1,7 +1,7 @@
 import {parseManualTargets,type ManualTargetsV1} from './nutrition-planning';
 import {validDate} from './validation';
 import {nutritionRequest} from './nutrition-request';
-import {NutritionPersistenceError,type NutritionRpcClient} from './nutrition-persistence';
+import {NutritionPersistenceError,undoneWrite,type NutritionRpcClient} from './nutrition-persistence';
 export type PersonalTargetCommand={contractVersion:1;requestId:string;expectedRevision:number;targetDate:string;targets:ManualTargetsV1;reason:string};
 export type PersonalTargetState={targetDate:string;revision:number;targets:ManualTargetsV1|null};
 type Receipt={targetDate:string;revision:number};
@@ -22,7 +22,7 @@ export function createPersonalTargetPersistence(client:NutritionRpcClient,contex
   try{r=await nutritionRequest(controller.signal,signal=>client.rpc(name,{p_org:org,p_client:pupil,...args}).abortSignal(signal));}catch{throw new NutritionPersistenceError(controller.signal.aborted?'stale':mutation?'uncertain':'unavailable');}
   if(controller.signal.aborted)throw new NutritionPersistenceError('stale');
   if(!r||typeof r!=='object'||!Object.hasOwn(r,'error')||!Object.hasOwn(r,'data'))throw new NutritionPersistenceError(mutation?'uncertain':'invalid-response');
-  if(r.error)throw new NutritionPersistenceError(['42501','PT403'].includes(r.error.code||'')?'denied':r.error.code==='PT409'?'conflict':mutation?'uncertain':'unavailable');
+  if(r.error)throw new NutritionPersistenceError(['42501','PT403'].includes(r.error.code||'')?'denied':r.error.code==='PT409'?'conflict':mutation?undoneWrite(r.error.code)||'uncertain':'unavailable');
   return r.data;
  }
  function receipt(v:unknown,saved=false):Receipt&{replayed?:boolean}{const r=object(v,saved?['targetDate','revision','replayed']:['targetDate','revision']);if(saved&&typeof r.replayed!=='boolean')throw new TypeError();return {targetDate:date(r.targetDate),revision:revision(r.revision,1),...(saved?{replayed:r.replayed as boolean}:{})};}

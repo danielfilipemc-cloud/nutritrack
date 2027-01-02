@@ -1,0 +1,47 @@
+{
+  "scope": "synthetic-local-email-templates",
+  "result": "PASS",
+  "completedAt": "2026-12-27T15:01:48.676Z",
+  "apiUrl": "http://127.0.0.1:64321",
+  "filesSha256": {
+    "supabase/email-templates/config.toml": "784f1f2e8b7ad42546ce5165030d2dc10a39d70d66fa155aaf1b6613b878510c",
+    "supabase/email-templates/confirmation.html": "3ac6c6ca592668aa7249217e772941c13e1f0eb3f65d4a148237febb1c3b9589",
+    "supabase/email-templates/recovery.html": "75fc9af44024d14f3f6a34e5f4bcb45da3447c413186760e40ae8ded928005a1",
+    "scripts/email-templates-wsl.sh": "b6643554000ae18f04528d19c59de0643f1eda3d90b9e02bfcde358c6e96c0d8",
+    "scripts/email-templates-local.ts": "4bbc397eef6ea5d4ffce6b334087093b2415e84ab4a31f0a4448771e5a38700b",
+    "scripts/email-templates-sources.ts": "4f147c99f284892f26c145dcbbbf9d5c3db2b396cb1b014534c8a645b0b7f6e8",
+    "e2e/auth-email-templates-local.spec.cjs": "42867c15be3cf96132bfd526b40b14184a925fa65670b8c216ec07d2eea5d53c",
+    "playwright.email-templates-local.config.cjs": "7e53c8dd8f3f111bdec3c9bfa39cabdb33271322e3c4d994893b1657c8cd1652",
+    "playwright.config.cjs": "f2ee87d6bc048cd4e2e3ff3aec039a8e5e6daa3c02e08a27e4c90aca77fd41ee",
+    "scripts/personal-recipes-sources.ts": "f19c5e2738ea93cfc27b7a6a9cc2dd7e3382c19bc57bc227c6034f6991743a77",
+    "app/page.tsx": "1b6ff6cf22bc69d209bd37a1c762637ad7b9aeb2695ef2ac0cbaefdb86276f7a",
+    "app/convite/page.tsx": "97f68f58d2ed037e16905b04f29425adcb09635fade7d60c9b5fdda4c4eb70ef",
+    "app/recuperar/page.tsx": "ec1de390740c70b44c77b4ba7956e10b12358dff913ba707f7e23062d590137d",
+    "components/PasswordRecovery.tsx": "49efdf6f5ab204595e18b841daa932c8c6b4e4b4fc60416e56b310edb8196b4a",
+    "components/LoginExperience.tsx": "461b184d2bb319e64fd5e63230489436cba176a693412fb86dbd0506437cd395",
+    "components/AuthCaptcha.tsx": "d526bdff5193682a058334da4200f0cb7185f82151e3ba5c7a59e095eaac5ee3",
+    "lib/auth-captcha.ts": "d999afad99e47f19f0ba0d46961da781a90853f8ebb511fa290ce2a7456bcad0",
+    "lib/use-professional.ts": "d5fa0bbc9db12b8901582d9605ee649f2cf1eedc3932813b6d96afdca2194f7e",
+    "lib/password-recovery.ts": "b9eff25ed737d92061a5c99043fbb21392551ee49dc481c65c2f71d214835d5b",
+    "lib/supabase.ts": "afa0d2f352c7b0dcf29936ba0e20ff6f21f7a5163f78d33199cca8d2ed6a358e"
+  },
+  "checks": [
+    "the confirmation email arrives with the Portuguese subject and exact text after a student and a professional sign-up, and its button signs in at the matching invitation page",
+    "the recovery email arrives with the Portuguese subject and exact text; its button opens the new password page, the new password works and the old one is refused",
+    "each email body equals its template file apart from the link, and a link opened again is refused",
+    "both emails have one link, no images, scripts, unresolved variables or recipient address in the body, and fit a 360 px wide screen"
+  ],
+  "subjects": {
+    "confirmation": "Confirma o teu email na AURA",
+    "recovery": "Escolhe uma nova palavra-passe na AURA"
+  },
+  "limits": [
+    "local mailbox only; real delivery, spam filters and sender were not tried",
+    "emails were opened in Chromium, not in Outlook, Gmail or a phone app",
+    "the hosted project was not read or changed; the texts still have to be placed there",
+    "a link opened beforehand by an email scanner was not simulated",
+    "second factor during recovery is covered by the login rehearsal, not here",
+    "optional interface flags and the CAPTCHA were off",
+    "no AURA schema in this runtime: accepting an invitation is covered by the student invitation rehearsal"
+  ]
+}

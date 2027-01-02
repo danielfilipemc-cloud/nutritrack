@@ -27,6 +27,13 @@ test('Shopping preserves exact source identity, decimal grams and alternate freq
  assert.throws(()=>shoppingRows(plan,8,choices));
  assert.deepEqual(shoppingRows(plan,3,Object.fromEntries(Object.keys(choices).map(k=>[k,0]))),[]);
 });
+test('a frozen recipe is shopped by its ingredients, as a main dish and as an alternative',()=>{
+ const recipe=(...items:ReturnType<typeof food>[])=>({source:'recipe',recipeId:id(710),revision:2,snapshot:{title:'Receita fictícia',notes:'Nota fictícia',items}});
+ const frozen=structuredClone(raw) as any;frozen.body.meals[0].primary=recipe(food('Lentilhas',200),food('Cenoura',50));frozen.body.meals[0].alternatives[0].dish=recipe(food('Grão',80));
+ const p=shoppingPlan(frozen,{...scope,userId:user}),choices=initialShoppingChoices(p,3);choices[a+':primary']=2;choices[alt]=1;const rows=shoppingRows(p,3,choices);
+ assert.equal(rows.find(r=>r.label==='Lentilhas')?.plannedMilliGrams,400000);assert.equal(rows.find(r=>r.label==='Cenoura')?.plannedMilliGrams,100000);assert.equal(rows.find(r=>r.label==='Grão')?.plannedMilliGrams,80000);
+ assert.ok(!JSON.stringify(p).includes('Nota fictícia'));
+});
 test('Shopping pantry stock is exact and never negative; export contains only chosen list and no account or nutritional composition',()=>{
  const rows=shoppingRows(plan,1,initialShoppingChoices(plan,1)),rice=rows.find(r=>r.label==='Arroz cozido')!;
  assert.equal(rice.plannedMilliGrams,200500);
